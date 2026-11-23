@@ -40,7 +40,6 @@ func _process(delta):
 	_actualizar_pasos(delta)
 
 func _actualizar_musica(delta: float):
-	# Transición suave entre música de tensión/ambiente y persecución confirmada
 	var objetivo_persecucion_db = 0.0 if en_persecucion else -80.0
 	var objetivo_ambiente_db = -10.0 if en_persecucion else 0.0
 
@@ -77,12 +76,9 @@ func _actualizar_pasos(delta: float):
 	temporizador_pasos += delta
 	if temporizador_pasos >= intervalo:
 		temporizador_pasos = 0.0
-		# Ligera variación de tono para que no suene robótico ni repetitivo
 		player_pasos.pitch_scale = randf_range(0.94, 1.06)
 		player_pasos.volume_db = -3.0 if es_corriendo else -11.0
 		player_pasos.play()
-
-# --- Métodos para conectar con el resto del juego ---
 
 func establecer_persecucion(activa: bool):
 	en_persecucion = activa
@@ -95,4 +91,3 @@ func actualizar_visor_audio(activo: bool, estatica: float, revelando: bool = fal
 func actualizar_movimiento_jugador(velocidad: float, agachado: bool):
 	velocidad_jugador = velocidad
 	esta_agachado = agachado
-
