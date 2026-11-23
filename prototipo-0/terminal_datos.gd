@@ -1,0 +1,30 @@
+# Nodo: Node3D (Terminal de datos / Objetivo)
+extends Node3D
+
+signal progreso_reparacion(porcentaje: float)
+signal datos_reparados(nombre_nodo: String)
+
+@export var nombre_datos: String = "Bloque_01"
+@export var velocidad_reparacion: float = 20.0 # Porcentaje por segundo
+@export var distancia_maxima: float = 3.0
+
+var progreso: float = 0.0
+var completado: bool = false
+var jugador_cerca: bool = false
+var posicion_jugador: Vector3 = Vector3.ZERO
+
+func actualizar_estado_jugador(pos_jug: Vector3):
+	posicion_jugador = pos_jug
+	jugador_cerca = global_position.distance_to(posicion_jugador) <= distancia_maxima
+
+func _process(delta):
+	if completado:
+		return
+
+	if jugador_cerca and Input.is_action_pressed("reparar"):
+		progreso = min(100.0, progreso + velocidad_reparacion * delta)
+		emit_signal("progreso_reparacion", progreso)
+
+		if progreso >= 100.0:
+			completado = true
+			emit_signal("datos_reparados", nombre_datos)
