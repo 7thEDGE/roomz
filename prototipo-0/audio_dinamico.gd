@@ -16,6 +16,7 @@ extends Node
 var en_persecucion: bool = false
 var visor_activo: bool = false
 var nivel_estatica: float = 0.0
+var revelando_entidad: bool = false
 var velocidad_jugador: float = 0.0
 var esta_agachado: bool = false
 var temporizador_pasos: float = 0.0
@@ -55,9 +56,13 @@ func _actualizar_estatica(delta: float):
 
 	var objetivo_db = -80.0
 	if visor_activo:
-		# Escala la estática de -28 dB (suave) a -4 dB (fuerte) según cercanía
-		var intensidad_segura = clamp(nivel_estatica, 0.0, 1.0)
-		objetivo_db = lerp(-28.0, -4.0, intensidad_segura)
+		if revelando_entidad:
+			# Ruido alto cuando estás revelando a la criatura/entidad
+			var intensidad_segura = clamp(nivel_estatica, 0.0, 1.0)
+			objetivo_db = lerp(-12.0, -2.0, intensidad_segura)
+		else:
+			# Estática normal encendida: más que apagada, pero sin hacer tanto ruido
+			objetivo_db = -26.0
 
 	player_estatica.volume_db = lerp(player_estatica.volume_db, objetivo_db, delta * 8.0)
 
@@ -82,10 +87,12 @@ func _actualizar_pasos(delta: float):
 func establecer_persecucion(activa: bool):
 	en_persecucion = activa
 
-func actualizar_visor_audio(activo: bool, estatica: float):
+func actualizar_visor_audio(activo: bool, estatica: float, revelando: bool = false):
 	visor_activo = activo
 	nivel_estatica = estatica
+	revelando_entidad = revelando
 
 func actualizar_movimiento_jugador(velocidad: float, agachado: bool):
 	velocidad_jugador = velocidad
 	esta_agachado = agachado
+
