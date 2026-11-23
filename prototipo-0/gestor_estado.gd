@@ -5,6 +5,7 @@ enum EstadoSalud { SANO, GOLPEADO, MUERTO }
 
 signal estado_salud_cambiado(nuevo_estado: EstadoSalud, integridad_actual: float)
 signal enemigo_avistado(en_persecucion: bool)
+signal jugador_muerto()
 
 var estado_salud: EstadoSalud = EstadoSalud.SANO
 var integridad_ia: float = 100.0
@@ -29,6 +30,9 @@ func curar_un_estado():
 		EstadoSalud.SANO, EstadoSalud.MUERTO:
 			pass
 
+func puede_curarse() -> bool:
+	return estado_salud == EstadoSalud.GOLPEADO
+
 func _aplicar_estado(nuevo_estado: EstadoSalud):
 	estado_salud = nuevo_estado
 	match estado_salud:
@@ -39,9 +43,16 @@ func _aplicar_estado(nuevo_estado: EstadoSalud):
 		EstadoSalud.MUERTO:
 			integridad_ia = 0.0
 
-	emit_signal("estado_salud_cambiado", estado_salud, integridad_ia)
+	estado_salud_cambiado.emit(estado_salud, integridad_ia)
+	if estado_salud == EstadoSalud.MUERTO:
+		jugador_muerto.emit()
 
 func reportar_linea_de_vision(ve_al_enemigo: bool):
 	if ve_al_enemigo != enemigo_en_vista:
 		enemigo_en_vista = ve_al_enemigo
-		emit_signal("enemigo_avistado", enemigo_en_vista)
+		enemigo_avistado.emit(enemigo_en_vista)
+
+func reiniciar() -> void:
+	enemigo_en_vista = false
+	_aplicar_estado(EstadoSalud.SANO)
+	enemigo_avistado.emit(false)

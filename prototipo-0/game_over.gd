@@ -10,6 +10,9 @@ signal reintentar_sala_solicitado()
 @onready var btn_menu: Button = $ContenedorGameOver/CenterContainer/VBoxContainer/BtnMenu
 
 func _ready() -> void:
+	# Los botones deben seguir respondiendo aunque el árbol esté pausado.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("pantalla_game_over")
 	contenedor.visible = false
 	btn_reintentar.pressed.connect(_on_reintentar_pressed)
 	btn_menu.pressed.connect(_on_menu_pressed)
@@ -25,7 +28,7 @@ func ocultar_game_over() -> void:
 
 func _on_reintentar_pressed() -> void:
 	ocultar_game_over()
-	emit_signal("reintentar_sala_solicitado")
+	reintentar_sala_solicitado.emit()
 
 func _on_menu_pressed() -> void:
 	get_tree().paused = false

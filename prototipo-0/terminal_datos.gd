@@ -21,10 +21,16 @@ func _process(delta):
 	if completado:
 		return
 
-	if jugador_cerca and Input.is_action_pressed("reparar"):
-		progreso = min(100.0, progreso + velocidad_reparacion * delta)
-		emit_signal("progreso_reparacion", progreso)
+	if jugador_cerca and Input.is_action_pressed("interactuar"):
+		progreso = minf(100.0, progreso + velocidad_reparacion * delta)
+		progreso_reparacion.emit(progreso)
 
 		if progreso >= 100.0:
 			completado = true
-			emit_signal("datos_reparados", nombre_datos)
+			datos_reparados.emit(nombre_datos)
+
+func reiniciar() -> void:
+	progreso = 0.0
+	completado = false
+	jugador_cerca = false
+	progreso_reparacion.emit(0.0)

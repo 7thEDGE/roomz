@@ -15,8 +15,20 @@ func _ready() -> void:
 	btn_menu.pressed.connect(_on_menu_pressed)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		alternar_pausa()
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	# Si ya apareció el Game Over, ESC no debe abrir el menú de pausa encima.
+	if _hay_game_over_visible():
+		return
+	alternar_pausa()
+
+func _hay_game_over_visible() -> bool:
+	for pantalla in get_tree().get_nodes_in_group("pantalla_game_over"):
+		# El CanvasLayer siempre está visible; lo que se muestra u oculta es su panel.
+		var panel = pantalla.get_node_or_null("ContenedorGameOver")
+		if panel != null and panel.visible:
+			return true
+	return false
 
 func alternar_pausa() -> void:
 	pausado = !pausado
