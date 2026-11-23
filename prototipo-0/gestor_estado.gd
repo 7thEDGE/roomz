@@ -1,26 +1,47 @@
-# Nodo: Node (Gestor global o hijo de Mundo)
+# Nodo: Node (Gestor de estado, hijo de Mundo)
 extends Node
 
-signal corrupcion_cambiada(valor_actual: float)
+enum EstadoSalud { SANO, GOLPEADO, MUERTO }
+
+signal estado_salud_cambiado(nuevo_estado: EstadoSalud, integridad_actual: float)
 signal enemigo_avistado(en_persecucion: bool)
 
+var estado_salud: EstadoSalud = EstadoSalud.SANO
 var integridad_ia: float = 100.0
-var bajo_corrupcion: bool = false
 var enemigo_en_vista: bool = false
 
-@export var tasa_dano_corrupcion: float = 12.0
-@export var tasa_reparacion: float = 5.0
+func _ready():
+	_aplicar_estado(EstadoSalud.SANO)
 
-func _process(delta):
-	if bajo_corrupcion:
-		integridad_ia = max(0.0, integridad_ia - tasa_dano_corrupcion * delta)
-	else:
-		integridad_ia = min(100.0, integridad_ia + tasa_reparacion * delta)
+func recibir_golpe():
+	match estado_salud:
+		EstadoSalud.SANO:
+			_aplicar_estado(EstadoSalud.GOLPEADO)
+		EstadoSalud.GOLPEADO:
+			_aplicar_estado(EstadoSalud.MUERTO)
+		EstadoSalud.MUERTO:
+			pass
 
-	emit_signal("corrupcion_cambiada", integridad_ia)
+func curar_un_estado():
+	match estado_salud:
+		EstadoSalud.GOLPEADO:
+			_aplicar_estado(EstadoSalud.SANO)
+		EstadoSalud.SANO, EstadoSalud.MUERTO:
+			pass
+
+func _aplicar_estado(nuevo_estado: EstadoSalud):
+	estado_salud = nuevo_estado
+	match estado_salud:
+		EstadoSalud.SANO:
+			integridad_ia = 100.0
+		EstadoSalud.GOLPEADO:
+			integridad_ia = 50.0
+		EstadoSalud.MUERTO:
+			integridad_ia = 0.0
+
+	emit_signal("estado_salud_cambiado", estado_salud, integridad_ia)
 
 func reportar_linea_de_vision(ve_al_enemigo: bool):
-	# Solo dispara el cambio si el estado visual realmente cambió
 	if ve_al_enemigo != enemigo_en_vista:
 		enemigo_en_vista = ve_al_enemigo
 		emit_signal("enemigo_avistado", enemigo_en_vista)
