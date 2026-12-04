@@ -1,4 +1,4 @@
-# Nodo: Node3D (Terminal de datos / Objetivo)
+# Nodo: StaticBody3D (Terminal de datos / Objetivo)
 extends Node3D
 
 signal progreso_reparacion(porcentaje: float)
@@ -13,7 +13,7 @@ var completado: bool = false
 var jugador_cerca: bool = false
 var posicion_jugador: Vector3 = Vector3.ZERO
 
-func actualizar_estado_jugador(pos_jug: Vector3):
+func actualizar_estado_jugador(pos_jug: Vector3) -> void:
 	posicion_jugador = pos_jug
 	jugador_cerca = global_position.distance_to(posicion_jugador) <= distancia_maxima
 
@@ -21,7 +21,8 @@ func _process(delta):
 	if completado:
 		return
 
-	if jugador_cerca and Input.is_action_pressed("interactuar"):
+	# Clic izquierdo mantiene la reparación; el clic derecho queda para el objeto.
+	if jugador_cerca and Input.is_action_pressed("reparar_terminal"):
 		progreso = minf(100.0, progreso + velocidad_reparacion * delta)
 		progreso_reparacion.emit(progreso)
 

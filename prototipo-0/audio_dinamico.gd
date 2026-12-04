@@ -20,6 +20,7 @@ var revelando_entidad: bool = false
 var velocidad_jugador: float = 0.0
 var agachado: bool = false
 var temporizador_pasos: float = 0.0
+var _snd_entidad: AudioStreamPlayer = null
 
 func _ready():
 	# Mientras no haya archivos de audio asignados, no intentar reproducir:
@@ -27,6 +28,11 @@ func _ready():
 	_try_play(player_ambiente, 0.0)
 	_try_play(player_persecucion, -80.0)
 	_try_play(player_estatica, -80.0)
+	# Paso de criatura generado por código (sin archivos externos).
+	_snd_entidad = AudioStreamPlayer.new()
+	_snd_entidad.stream = _crear_paso_entidad()
+	_snd_entidad.volume_db = -80.0
+	add_child(_snd_entidad)
 
 func _try_play(reproductor: AudioStreamPlayer, volumen: float) -> void:
 	if reproductor == null or reproductor.stream == null or reproductor.playing:
@@ -93,6 +99,35 @@ func actualizar_movimiento_jugador(velocidad: float, esta_agachado: bool):
 	velocidad_jugador = velocidad
 	agachado = esta_agachado
 
+func reproducir_ruido_entidad(nivel: float, _posicion: Vector3) -> void:
+	if _snd_entidad == null or _snd_entidad.stream == null:
+		return
+	_snd_entidad.pitch_scale = randf_range(0.92, 1.08)
+	_snd_entidad.volume_db = lerpf(-24.0, -9.0, clampf(nivel, 0.0, 1.0))
+	_snd_entidad.play()
+
+func _crear_paso_entidad() -> AudioStreamWAV:
+	# Golpe bajo y apagado: suena a criatura moviéndose, no a paso del jugador.
+	var sample_rate: int = 22050
+	var dur: float = 0.16
+	var length: int = int(sample_rate * dur)
+	var data := PackedByteArray()
+	data.resize(length * 2)
+	for i in range(length):
+		var t: float = float(i) / float(sample_rate)
+		var fase: float = TAU * (72.0 * t - 30.0 * t * t)
+		var tono: float = sin(fase) * exp(-t * 20.0) * 0.55
+		var ruido: float = randf_range(-1.0, 1.0) * exp(-t * 45.0) * 0.18
+		var val: int = int(clampf(tono + ruido, -1.0, 1.0) * 32767.0)
+		data[i * 2] = val & 0xFF
+		data[i * 2 + 1] = (val >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	return wav
+
 func reiniciar() -> void:
 	en_persecucion = false
 	visor_activo = false
@@ -101,3 +136,5 @@ func reiniciar() -> void:
 	velocidad_jugador = 0.0
 	agachado = false
 	temporizador_pasos = 0.0
+	if _snd_entidad:
+		_snd_entidad.stop()

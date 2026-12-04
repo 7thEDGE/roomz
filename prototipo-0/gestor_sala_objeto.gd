@@ -1,4 +1,4 @@
-# Nodo: Node (Gestor de sala, tiempo, tareas, curas, reloj, borrado y Game Over)
+# Nodo: Node (Gestor de sala, tiempo, tareas, reloj, borrado y Game Over)
 extends Node
 
 enum TipoObjeto { CAJA_MUSICAL, LINTERNA, RELOJ }
@@ -6,7 +6,6 @@ enum TipoCriatura { GUARDIA, TIMIDO, CIEGO, SORDO, ESPECTRO }
 
 signal sala_iniciada(numero_sala: int, opciones_tres_objetos: Array[TipoObjeto], criatura_sala: TipoCriatura, tiempo_restante: float)
 signal objeto_elegido_cambiado(objeto_actual: TipoObjeto)
-signal curas_cambiadas(cantidad_curas: int, maximo_curas: int)
 signal tarea_puzzle_actualizada(tareas_completadas: int, total_tareas: int)
 signal puzzle_completado()
 signal salida_revelada_en_camara(revelada: bool)
@@ -16,9 +15,7 @@ signal animacion_borrado_iniciada(duracion_segundos: float)
 signal game_over_activado(motivo: String)
 signal croquis_revelado(mostrar: bool, incluir_casilleros_y_salida: bool, revelar_puzzle: bool)
 
-@export var max_curas: int = 3
-@export var curas_al_iniciar_sala: int = 1
-@export var tiempo_limite_sala: float = 180.0
+@export var tiempo_limite_sala: float = 480.0
 @export var total_tareas_puzzle: int = 3
 @export var duracion_animacion_borrado: float = 1.8
 @export var esta_escondido: bool = false
@@ -26,7 +23,6 @@ signal croquis_revelado(mostrar: bool, incluir_casilleros_y_salida: bool, revela
 @export var intervalo_actualizacion_tiempo: float = 0.1
 
 var numero_sala: int = 0
-var curas_en_stock: int = 0
 var opciones_inicio_sala: Array[TipoObjeto] = []
 var ultima_combinacion_objetos: Array[TipoObjeto] = []
 var objeto_actual: TipoObjeto = TipoObjeto.LINTERNA
@@ -41,6 +37,7 @@ var en_game_over: bool = false
 var tareas_completadas: int = 0
 var esta_puzzle_completo: bool = false
 var salida_visible_en_sonar: bool = false
+var salida_activada: bool = false
 var _acumulador_tiempo: float = 0.0
 
 func _ready():
@@ -59,10 +56,7 @@ func iniciar_nueva_sala(nuevo_numero_sala: int, evitar_repetir_anterior: bool = 
 	tareas_completadas = 0
 	esta_puzzle_completo = false
 	salida_visible_en_sonar = false
-
-	# Curas apilables entre salas hasta un máximo de 3
-	curas_en_stock = mini(max_curas, curas_en_stock + curas_al_iniciar_sala)
-	curas_cambiadas.emit(curas_en_stock, max_curas)
+	salida_activada = false
 
 	_sortear_criatura_y_objetos(evitar_repetir_anterior)
 
@@ -172,44 +166,20 @@ func completar_tarea_puzzle():
 
 	if tareas_completadas >= total_tareas_puzzle:
 		esta_puzzle_completo = true
-		salida_visible_en_sonar = true
-		puzzle_completado.emit()
-		salida_revelada_en_camara.emit(true)
+	# La salida no se revela sola: hay que activar el portal con clic izquierdo.
+
+func activar_salida() -> bool:
+	if salida_activada or not esta_puzzle_completo or not sala_activa:
+		return false
+	salida_activada = true
+	salida_visible_en_sonar = true
+	puzzle_completado.emit()
+	salida_revelada_en_camara.emit(true)
+	return true
 
 func usar_reloj() -> bool:
 	if objeto_actual != TipoObjeto.RELOJ:
 		return false
 	# Revela croquis con casilleros y salida, pero nunca el puzzle
 	croquis_revelado.emit(true, true, false)
-	return true
-
-func recoger_cura_en_sala(cantidad: int = 1) -> bool:
-	if cantidad <= 0 or curas_en_stock >= max_curas:
-		return false
-	curas_en_stock = mini(max_curas, curas_en_stock + cantidad)
-	curas_cambiadas.emit(curas_en_stock, max_curas)
-	return true
-
-func intentar_curar(gestor_estado: Node) -> bool:
-	if gestor_estado == null:
-		return false
-	# No se puede curar dentro de casilleros ni debajo de muebles
-	if esta_escondido:
-		return false
-	if curas_en_stock <= 0:
-		return false
-	# Usamos la API del gestor en vez de comparar con un número mágico (1 = GOLPEADO).
-	var puede_curarse: bool = true
-	if gestor_estado.has_method("puede_curarse"):
-		puede_curarse = gestor_estado.puede_curarse()
-	else:
-		puede_curarse = gestor_estado.get("estado_salud") == 1
-	if not puede_curarse:
-		return false
-
-	curas_en_stock -= 1
-	if gestor_estado.has_method("curar_un_estado"):
-		gestor_estado.curar_un_estado()
-
-	curas_cambiadas.emit(curas_en_stock, max_curas)
 	return true

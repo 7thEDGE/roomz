@@ -23,16 +23,6 @@ func recibir_golpe():
 		EstadoSalud.MUERTO:
 			pass
 
-func curar_un_estado():
-	match estado_salud:
-		EstadoSalud.GOLPEADO:
-			_aplicar_estado(EstadoSalud.SANO)
-		EstadoSalud.SANO, EstadoSalud.MUERTO:
-			pass
-
-func puede_curarse() -> bool:
-	return estado_salud == EstadoSalud.GOLPEADO
-
 func _aplicar_estado(nuevo_estado: EstadoSalud):
 	estado_salud = nuevo_estado
 	match estado_salud:

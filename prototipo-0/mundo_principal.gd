@@ -6,6 +6,7 @@ extends Node3D
 @onready var jugador = get_node_or_null("Jugador")
 @onready var enemigo = get_node_or_null("EnemigoCorrupto")
 @onready var visor = get_node_or_null("CamaraVisor")
+@onready var portal_salida = get_node_or_null("Sala_0/Salida")
 @onready var gestor = get_node_or_null("GestorEstado")
 @onready var gestor_sala = get_node_or_null("GestorSalaYObjetos")
 @onready var caja_musical = get_node_or_null("CajaMusical")
@@ -15,11 +16,23 @@ extends Node3D
 @onready var selector = get_node_or_null("SelectorObjetos")
 @onready var pantalla_game_over = get_node_or_null("HUD/PantallaGameOver")
 @onready var lbl_objeto = get_node_or_null("HUD/LblObjeto")
+@onready var lbl_salud = get_node_or_null("HUD/LblSalud")
+@onready var lbl_ruido = get_node_or_null("HUD/LblRuido")
+@onready var lbl_tiempo = get_node_or_null("HUD/LblTiempo")
 @onready var camara_3d = get_node_or_null("Jugador/Cabeza/Camera3D")
+# Referencias fijas del sonar: antes se buscaban por ruta en cada frame.
+@onready var punto_enemigo = get_node_or_null("CamaraVisor/Overlay/Sonar/PuntoEnemigo")
+@onready var marca_salida = get_node_or_null("CamaraVisor/Overlay/Sonar/MarcaSalida")
+var _mallas_enemigo: Array[MeshInstance3D] = []
 
-const POSICION_EXTERIOR: Vector3 = Vector3(0, 1, 18)
+const POSICION_EXTERIOR: Vector3 = Vector3(0, 1, 23)
+
+# Al cruzar el portal se vuelve aquí; desde el menú se puede jugar otra sala.
+@export var escena_menu_inicio: String = "res://escenas/MenuInicio.tscn"
 
 var juego_bloqueado_por_borrado: bool = false
+var _escondite_actual: Node = null
+var _luz_escondite: OmniLight3D = null
 var _opciones_entrada: Array = []
 var _eleccion_pendiente: bool = false
 var _puerta_abierta: bool = false
@@ -28,13 +41,42 @@ var _tween_puerta: Tween = null
 
 # Episodios / puntos de control
 var _checkpoint_pos: Vector3 = POSICION_EXTERIOR
-var _checkpoint_nombre: String = "Entrada"
-var _muebles_registrados: Dictionary = {}
 var _sala_completada: bool = false
 var _cargando_caja: bool = false
 var _barra_caja: ProgressBar = null
+var _barra_linterna: ProgressBar = null
+var _lbl_linterna: Label = null
+var _fondo_linterna: ColorRect = null
+var _icono_linterna: TextureRect = null
+var _lbl_pendientes: Label = null
+var _fondo_pendientes: ColorRect = null
+var _lbl_ayuda_terminal: Label = null
+var _barra_terminal_hud: ProgressBar = null
+var _fondo_ayuda_terminal: ColorRect = null
+# Solo se actualiza el HUD y se avisa a la criatura cuando cambia el nivel.
+var _nivel_ruido_actual: int = -1
+var _nivel_ruido_escaneo: int = -1
+var _texto_ruido_actual: String = ""
+var _texto_objeto_actual: String = ""
+var _texto_tiempo_actual: String = ""
+var _enemigo_en_visor: bool = false
+var _terminales_activos: Array = []
+var _tiempo_texto_objeto: float = 0.0
 var mat_enemigo_oscuro: StandardMaterial3D = null
 var mat_enemigo_claro: StandardMaterial3D = null
+
+# Pistas escaneables con el visor (señales residuales).
+var _pistas: Array = []
+var _pista_actual: Node = null
+var _pistas_completadas: int = 0
+# Puzzle secundario: los señuelos ahora se reparan, pero no abren el portal.
+var _senuelos_completados: int = 0
+var _total_senuelos: int = 3
+var _lbl_pista: Label = null
+var _barra_pista: ProgressBar = null
+var _fondo_pista: ColorRect = null
+var _mensaje_pista: String = ""
+var _tiempo_mensaje_pista: float = 0.0
 
 func _ready():
 	# Los grupos se asignan aquí (no se serializan de forma fiable desde el editor).
@@ -49,65 +91,585 @@ func _ready():
 			_asignar_grupos_en(nodo)
 
 	_conectar(enemigo.get_node_or_null("SensorDeteccion"), "deteccion_visual_cambiada", gestor, "reportar_linea_de_vision")
-	_conectar(enemigo, "golpe_a_jugador", gestor, "recibir_golpe")
+	_conectar(enemigo, "golpe_a_jugador", self, "_al_recibir_golpe")
+	_conectar(enemigo, "ruido_entidad_emitido", audio, "reproducir_ruido_entidad")
+	_conectar(enemigo, "sacar_jugador_de_escondite", self, "_al_sacar_jugador_de_escondite")
 	_conectar(gestor, "jugador_muerto", self, "_al_activar_game_over_por_muerte")
 	_conectar(gestor, "enemigo_avistado", audio, "establecer_persecucion")
+	_conectar(gestor, "estado_salud_cambiado", self, "_al_cambiar_salud")
 
 	_conectar(caja_musical, "ruido_caja_emitido", self, "_al_emitir_ruido_caja")
 
 	_conectar(gestor_sala, "animacion_borrado_iniciada", self, "_al_iniciar_borrado_sala")
 	_conectar(gestor_sala, "game_over_activado", self, "_al_activar_game_over")
 	_conectar(gestor_sala, "sala_iniciada", self, "_al_iniciar_sala")
+	_conectar(gestor_sala, "tiempo_sala_actualizado", self, "_al_actualizar_tiempo")
 	_conectar(gestor_sala, "salida_revelada_en_camara", visor, "establecer_salida_revelada")
+	_conectar(gestor_sala, "tarea_puzzle_actualizada", self, "_al_actualizar_tareas")
+	_conectar(portal_salida, "portal_activado", self, "_al_activar_portal")
+	_conectar(portal_salida, "portal_cruzado", self, "_al_cruzar_portal")
 
 	# Todos los terminales del episodio cuentan una tarea del puzzle.
 	for terminal in get_tree().get_nodes_in_group("terminal_datos"):
 		_conectar(terminal, "datos_reparados", self, "_al_reparar_terminal")
 
 	_conectar(visor, "entidad_revelada_cambiada", self, "_al_cambiar_revelado")
+	_conectar(visor, "escaneo_actualizado", self, "_al_actualizar_escaneo")
 	_conectar(visor, "sonar_actualizado", self, "_al_actualizar_sonar")
 	_conectar(visor, "salida_sonar_actualizada", self, "_al_actualizar_salida_sonar")
-	_conectar(linterna, "criatura_stuneada", self, "_al_stunear_criatura")
-	_conectar(linterna, "cooldown_linterna_cambiado", self, "_al_cambiar_cooldown_linterna")
 	_conectar(selector, "objeto_elegido", self, "_al_elegir_objeto_entrada")
 	_conectar(pantalla_game_over, "reintentar_sala_solicitado", self, "boton_reintentar_sala_presionado")
+	_conectar(linterna, "cooldown_linterna_cambiado", self, "_al_cambiar_cooldown_linterna")
 
 	_preparar_barra_caja()
+	_preparar_hud_pista()
+	_preparar_pistas()
+	_actualizar_hud_objetivos()
 	_preparar_malla_enemigo()
+	_actualizar_visibilidad_hud()
 
 func _preparar_barra_caja() -> void:
 	var hud = get_node_or_null("HUD")
 	if hud == null:
 		return
+	# Fondo casi invisible: solo ayuda a leer las líneas del HUD mínimo.
+	var fondo := ColorRect.new()
+	fondo.name = "FondoHUD"
+	fondo.color = Color(0.02, 0.03, 0.03, 0.32)
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fondo.position = Vector2(8, 8)
+	fondo.size = Vector2(340, 138)
+	hud.add_child(fondo)
+	hud.move_child(fondo, 0)
+
 	_barra_caja = ProgressBar.new()
 	_barra_caja.name = "BarraCaja"
 	_barra_caja.min_value = 0.0
 	_barra_caja.max_value = 100.0
 	_barra_caja.value = 0.0
-	_barra_caja.position = Vector2(18, 76)
-	_barra_caja.size = Vector2(230, 18)
+	_barra_caja.position = Vector2(16, 94)
+	_barra_caja.size = Vector2(220, 8)
 	_barra_caja.visible = false
 	hud.add_child(_barra_caja)
+
+	# Objetivos del puzzle: abajo a la izquierda. Incluye terminales, señuelos
+	# y pistas escaneables para que se vea todo lo que falta por completar.
+	_fondo_pendientes = ColorRect.new()
+	_fondo_pendientes.name = "FondoPendientes"
+	_fondo_pendientes.color = Color(0.02, 0.03, 0.03, 0.32)
+	_fondo_pendientes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_izquierda(_fondo_pendientes, 8.0, -80.0, 250.0, -8.0)
+	_fondo_pendientes.visible = false
+	hud.add_child(_fondo_pendientes)
+
+	_lbl_pendientes = Label.new()
+	_lbl_pendientes.name = "LblPendientes"
+	_lbl_pendientes.add_theme_font_size_override("font_size", 13)
+	_lbl_pendientes.add_theme_constant_override("line_spacing", 2)
+	_lbl_pendientes.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0, 1))
+	_lbl_pendientes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_izquierda(_lbl_pendientes, 16.0, -74.0, 242.0, -12.0)
+	_lbl_pendientes.visible = false
+	hud.add_child(_lbl_pendientes)
+	_al_actualizar_tareas(gestor_sala.tareas_completadas if gestor_sala else 0, gestor_sala.total_tareas_puzzle if gestor_sala else 3)
+
+	# Ayuda y progreso del terminal: centro inferior de la pantalla.
+	_fondo_ayuda_terminal = ColorRect.new()
+	_fondo_ayuda_terminal.name = "FondoAyudaTerminal"
+	_fondo_ayuda_terminal.color = Color(0.02, 0.03, 0.03, 0.42)
+	_fondo_ayuda_terminal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_centro(_fondo_ayuda_terminal, 360.0, 68.0, 18.0)
+	_fondo_ayuda_terminal.visible = false
+	hud.add_child(_fondo_ayuda_terminal)
+
+	_lbl_ayuda_terminal = Label.new()
+	_lbl_ayuda_terminal.name = "LblAyudaTerminal"
+	_lbl_ayuda_terminal.add_theme_font_size_override("font_size", 15)
+	_lbl_ayuda_terminal.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0, 1))
+	_lbl_ayuda_terminal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_ayuda_terminal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_centro(_lbl_ayuda_terminal, 348.0, 24.0, 52.0)
+	_lbl_ayuda_terminal.visible = false
+	hud.add_child(_lbl_ayuda_terminal)
+
+	_barra_terminal_hud = ProgressBar.new()
+	_barra_terminal_hud.name = "BarraTerminalHUD"
+	_barra_terminal_hud.min_value = 0.0
+	_barra_terminal_hud.max_value = 100.0
+	_barra_terminal_hud.value = 0.0
+	_barra_terminal_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_centro(_barra_terminal_hud, 300.0, 12.0, 28.0)
+	_barra_terminal_hud.visible = false
+	hud.add_child(_barra_terminal_hud)
+
+	# Recarga de la linterna: abajo a la derecha, en vertical y con icono.
+	_fondo_linterna = ColorRect.new()
+	_fondo_linterna.name = "FondoLinterna"
+	_fondo_linterna.color = Color(0.02, 0.03, 0.03, 0.42)
+	_fondo_linterna.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_fondo_linterna, -150.0, -150.0, -8.0, -8.0)
+	_fondo_linterna.visible = false
+	hud.add_child(_fondo_linterna)
+
+	_lbl_linterna = Label.new()
+	_lbl_linterna.name = "LblLinterna"
+	_lbl_linterna.add_theme_font_size_override("font_size", 10)
+	_lbl_linterna.add_theme_color_override("font_color", Color(0.55, 0.9, 1.0, 1))
+	_lbl_linterna.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_lbl_linterna.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_lbl_linterna, -150.0, -26.0, -76.0, -10.0)
+	_lbl_linterna.visible = false
+	hud.add_child(_lbl_linterna)
+
+	_barra_linterna = ProgressBar.new()
+	_barra_linterna.name = "BarraLinterna"
+	_barra_linterna.min_value = 0.0
+	_barra_linterna.max_value = 100.0
+	_barra_linterna.value = 0.0
+	_barra_linterna.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
+	_anclar_abajo_derecha(_barra_linterna, -86.0, -136.0, -72.0, -32.0)
+	_barra_linterna.visible = false
+	hud.add_child(_barra_linterna)
+
+	_icono_linterna = TextureRect.new()
+	_icono_linterna.name = "IconoLinterna"
+	_icono_linterna.texture = _crear_icono_linterna()
+	_icono_linterna.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_icono_linterna.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_icono_linterna, -68.0, -72.0, -20.0, -24.0)
+	_icono_linterna.visible = false
+	hud.add_child(_icono_linterna)
+
+func _anclar_abajo_derecha(control: Control, left: float, top: float, right: float, bottom: float) -> void:
+	control.anchor_left = 1.0
+	control.anchor_top = 1.0
+	control.anchor_right = 1.0
+	control.anchor_bottom = 1.0
+	control.offset_left = left
+	control.offset_top = top
+	control.offset_right = right
+	control.offset_bottom = bottom
+
+func _anclar_abajo_izquierda(control: Control, left: float, top: float, right: float, bottom: float) -> void:
+	control.anchor_left = 0.0
+	control.anchor_top = 1.0
+	control.anchor_right = 0.0
+	control.anchor_bottom = 1.0
+	control.offset_left = left
+	control.offset_top = top
+	control.offset_right = right
+	control.offset_bottom = bottom
+
+func _anclar_abajo_centro(control: Control, ancho: float, alto: float, margen: float) -> void:
+	control.anchor_left = 0.5
+	control.anchor_top = 1.0
+	control.anchor_right = 0.5
+	control.anchor_bottom = 1.0
+	control.offset_left = -ancho * 0.5
+	control.offset_top = -(margen + alto)
+	control.offset_right = ancho * 0.5
+	control.offset_bottom = -margen
+
+func _crear_icono_linterna() -> ImageTexture:
+	# Icono dibujado por código: sin archivos externos.
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for x in range(21, 30):
+		for y in range(18, 42):
+			img.set_pixel(x, y, Color(0.32, 0.35, 0.4, 1))
+	for x in range(16, 34):
+		for y in range(9, 21):
+			img.set_pixel(x, y, Color(0.55, 0.58, 0.62, 1))
+	for x in range(18, 32):
+		for y in range(6, 14):
+			img.set_pixel(x, y, Color(1.0, 0.85, 0.45, 1))
+	return ImageTexture.create_from_image(img)
+
+# ---------- Pistas escaneables (señales residuales) ----------
+func _preparar_hud_pista() -> void:
+	var hud = get_node_or_null("HUD")
+	if hud == null:
+		return
+
+	_fondo_pista = ColorRect.new()
+	_fondo_pista.name = "FondoPista"
+	_fondo_pista.color = Color(0.02, 0.03, 0.03, 0.45)
+	_fondo_pista.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fondo_pista.anchor_left = 0.5
+	_fondo_pista.anchor_top = 0.0
+	_fondo_pista.anchor_right = 0.5
+	_fondo_pista.anchor_bottom = 0.0
+	_fondo_pista.offset_left = -235.0
+	_fondo_pista.offset_top = 52.0
+	_fondo_pista.offset_right = 235.0
+	_fondo_pista.offset_bottom = 100.0
+	_fondo_pista.visible = false
+	hud.add_child(_fondo_pista)
+
+	_lbl_pista = Label.new()
+	_lbl_pista.name = "LblPista"
+	_lbl_pista.add_theme_font_size_override("font_size", 14)
+	_lbl_pista.add_theme_color_override("font_color", Color(0.5, 0.9, 1.0, 1))
+	_lbl_pista.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_pista.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lbl_pista.anchor_left = 0.5
+	_lbl_pista.anchor_top = 0.0
+	_lbl_pista.anchor_right = 0.5
+	_lbl_pista.anchor_bottom = 0.0
+	_lbl_pista.offset_left = -230.0
+	_lbl_pista.offset_top = 58.0
+	_lbl_pista.offset_right = 230.0
+	_lbl_pista.offset_bottom = 78.0
+	_lbl_pista.visible = false
+	hud.add_child(_lbl_pista)
+
+	_barra_pista = ProgressBar.new()
+	_barra_pista.name = "BarraPista"
+	_barra_pista.min_value = 0.0
+	_barra_pista.max_value = 100.0
+	_barra_pista.value = 0.0
+	_barra_pista.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_barra_pista.anchor_left = 0.5
+	_barra_pista.anchor_top = 0.0
+	_barra_pista.anchor_right = 0.5
+	_barra_pista.anchor_bottom = 0.0
+	_barra_pista.offset_left = -150.0
+	_barra_pista.offset_top = 82.0
+	_barra_pista.offset_right = 150.0
+	_barra_pista.offset_bottom = 90.0
+	_barra_pista.visible = false
+	hud.add_child(_barra_pista)
+
+func _preparar_pistas() -> void:
+	_pistas.clear()
+	for pista in get_tree().get_nodes_in_group("pistas_escaneables"):
+		if pista.has_signal("pista_completada"):
+			_pistas.append(pista)
+			_conectar(pista, "pista_completada", self, "_al_completar_pista")
+
+func _procesar_pistas(delta: float) -> void:
+	if _tiempo_mensaje_pista > 0.0:
+		_tiempo_mensaje_pista = maxf(0.0, _tiempo_mensaje_pista - delta)
+		if _tiempo_mensaje_pista <= 0.0:
+			_mensaje_pista = ""
+			_actualizar_hud_pista(0.0)
+
+	if not _ya_entro or visor == null or not visor.visor_activo or not visor.puede_escanear:
+		if _pista_actual != null and is_instance_valid(_pista_actual):
+			_pista_actual.dejar_de_escanear()
+		_pista_actual = null
+		_actualizar_hud_pista(0.0)
+		return
+	if jugador == null or jugador.oculto or camara_3d == null:
+		if _pista_actual != null and is_instance_valid(_pista_actual):
+			_pista_actual.dejar_de_escanear()
+		_pista_actual = null
+		_actualizar_hud_pista(0.0)
+		return
+
+	# Se elige la pista más centrada en la vista y con línea de visión real.
+	var mejor: Node = null
+	var mejor_angulo: float = deg_to_rad(16.0)
+	var origen: Vector3 = camara_3d.global_position
+	var frente: Vector3 = -camara_3d.global_transform.basis.z
+	var espacio := get_world_3d().direct_space_state
+	for pista in _pistas:
+		if not is_instance_valid(pista) or pista.completada:
+			continue
+		var hacia: Vector3 = pista.global_position - origen
+		var distancia: float = hacia.length()
+		if distancia <= 0.2 or distancia > float(pista.rango_escaneo):
+			continue
+		var angulo: float = frente.angle_to(hacia / distancia)
+		if angulo > mejor_angulo:
+			continue
+		var consulta := PhysicsRayQueryParameters3D.create(origen, pista.global_position)
+		consulta.collision_mask = 1
+		var excluir: Array[RID] = [jugador.get_rid()]
+		consulta.exclude = excluir
+		var resultado: Dictionary = espacio.intersect_ray(consulta)
+		if not resultado.is_empty():
+			continue
+		mejor = pista
+		mejor_angulo = angulo
+
+	if mejor == null:
+		if _pista_actual != null and is_instance_valid(_pista_actual):
+			_pista_actual.dejar_de_escanear()
+		_pista_actual = null
+		_actualizar_hud_pista(0.0)
+		return
+
+	if _pista_actual != null and _pista_actual != mejor and is_instance_valid(_pista_actual):
+		_pista_actual.dejar_de_escanear()
+	_pista_actual = mejor
+	mejor.escanear(delta)
+	_actualizar_hud_pista(mejor.progreso)
+
+func _actualizar_hud_pista(progreso: float) -> void:
+	if _lbl_pista == null or _barra_pista == null or _fondo_pista == null:
+		return
+	var escaneando: bool = _ya_entro and progreso > 0.0 and progreso < 100.0
+	var hay_mensaje: bool = _tiempo_mensaje_pista > 0.0 and _mensaje_pista != ""
+	var mostrar: bool = escaneando or hay_mensaje
+	_fondo_pista.visible = mostrar
+	_lbl_pista.visible = mostrar
+	_barra_pista.visible = escaneando
+	if not mostrar:
+		return
+	if hay_mensaje:
+		_lbl_pista.text = _mensaje_pista
+		_lbl_pista.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55, 1))
+	else:
+		_lbl_pista.text = "PISTA · ESCANEANDO %d%%" % int(round(progreso))
+		_lbl_pista.add_theme_color_override("font_color", Color(0.5, 0.9, 1.0, 1))
+		_barra_pista.value = progreso
+
+func _al_completar_pista(indice_senuelo: int, texto_pista: String) -> void:
+	_pistas_completadas += 1
+	_marcar_senuelo(indice_senuelo)
+	_mensaje_pista = "%s · SEÑUELO LOCALIZADO" % texto_pista
+	_tiempo_mensaje_pista = 5.0
+	if _pistas.size() > 0 and _pistas_completadas >= _pistas.size():
+		_mensaje_pista = "LOS 3 SEÑUELOS ESTÁN LOCALIZADOS"
+		_tiempo_mensaje_pista = 7.0
+	_actualizar_hud_objetivos()
+	_actualizar_hud_pista(0.0)
+
+# El señuelo localizado queda con una luz ámbar tenue: ahora es un objetivo
+# secundario reparable, no un terminal muerto.
+func _marcar_senuelo(indice: int) -> void:
+	var senuelo = get_node_or_null("Sala_0/Senuelo_%d" % indice)
+	if senuelo == null:
+		return
+	var malla = senuelo.get_node_or_null("Mesh") as MeshInstance3D
+	if malla:
+		# Guardamos el material original para restaurarlo al reiniciar la sala.
+		if not senuelo.has_meta("mat_original_senuelo"):
+			senuelo.set_meta("mat_original_senuelo", malla.material_override)
+		var original = senuelo.get_meta("mat_original_senuelo")
+		var mat: StandardMaterial3D
+		if original is StandardMaterial3D:
+			mat = original.duplicate()
+		else:
+			mat = StandardMaterial3D.new()
+			mat.albedo_color = Color(0.16, 0.15, 0.12, 1)
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.55, 0.15, 1)
+		mat.emission_energy_multiplier = 0.9
+		malla.material_override = mat
+	if senuelo.get_node_or_null("LuzSenuelo") == null:
+		var luz := OmniLight3D.new()
+		luz.name = "LuzSenuelo"
+		luz.light_color = Color(1.0, 0.55, 0.15, 1)
+		luz.light_energy = 0.7
+		luz.omni_range = 3.2
+		luz.omni_attenuation = 1.7
+		luz.shadow_enabled = false
+		luz.position = Vector3(0, 1.7, 0)
+		senuelo.add_child(luz)
+
+func _limpiar_senuelos_marcados() -> void:
+	for indice in range(1, 4):
+		var senuelo = get_node_or_null("Sala_0/Senuelo_%d" % indice)
+		if senuelo == null:
+			continue
+		var luz = senuelo.get_node_or_null("LuzSenuelo")
+		if luz:
+			luz.queue_free()
+		var malla = senuelo.get_node_or_null("Mesh") as MeshInstance3D
+		if malla:
+			if senuelo.has_meta("mat_original_senuelo"):
+				malla.material_override = senuelo.get_meta("mat_original_senuelo")
+				senuelo.remove_meta("mat_original_senuelo")
+			else:
+				# Material original del .tscn (ya está aplicado si nunca se marcó).
+				pass
+
+func _actualizar_visibilidad_hud() -> void:
+	var hud = get_node_or_null("HUD")
+	if hud == null:
+		return
+	for nombre in ["LblRuido", "LblObjeto", "LblTiempo", "LblPendientes", "FondoPendientes", "FondoHUD"]:
+		var nodo = hud.get_node_or_null(nombre)
+		if nodo:
+			nodo.visible = _ya_entro
+	if not _ya_entro and _barra_caja:
+		_barra_caja.visible = false
+	if not _ya_entro:
+		_al_actualizar_ayuda_objetivo(null)
+	if linterna:
+		_al_cambiar_cooldown_linterna(linterna.tiempo_cooldown_restante > 0.0, linterna.tiempo_cooldown_restante)
+
+func _al_actualizar_ayuda_objetivo(objetivo) -> void:
+	if _lbl_ayuda_terminal == null or _barra_terminal_hud == null or _fondo_ayuda_terminal == null:
+		return
+	var mostrar: bool = _ya_entro and jugador != null and not jugador.oculto
+	mostrar = mostrar and objetivo != null and is_instance_valid(objetivo) and objetivo.get("jugador_cerca") == true
+	if not mostrar:
+		_lbl_ayuda_terminal.visible = false
+		_barra_terminal_hud.visible = false
+		_fondo_ayuda_terminal.visible = false
+		return
+
+	var es_portal: bool = objetivo == portal_salida
+	var es_senuelo: bool = bool(objetivo.get("es_senuelo"))
+	var terminado: bool = bool(objetivo.get("activado")) if es_portal else bool(objetivo.get("completado"))
+	var texto: String
+	if es_portal:
+		if terminado:
+			texto = "PORTAL ACTIVO · SALIDA ABIERTA"
+		elif not bool(objetivo.get("puede_activar")):
+			texto = "REPARA LOS 3 TERMINALES PARA ABRIR EL PORTAL"
+		else:
+			texto = "CLIC IZQUIERDO · ABRIR PORTAL"
+	elif es_senuelo:
+		texto = "SEÑUELO REPARADO" if terminado else "CLIC IZQUIERDO · REPARAR SEÑUELO"
+	else:
+		texto = "TERMINAL REPARADO" if terminado else "CLIC IZQUIERDO · REPARAR TERMINAL"
+
+	if _lbl_ayuda_terminal.text != texto:
+		_lbl_ayuda_terminal.text = texto
+	_lbl_ayuda_terminal.visible = true
+	_fondo_ayuda_terminal.visible = true
+	_barra_terminal_hud.visible = not terminado and (not es_portal or bool(objetivo.get("puede_activar")))
+	_barra_terminal_hud.value = clampf(float(objetivo.get("progreso")), 0.0, 100.0)
+
+func _al_actualizar_tareas(_completadas: int, _total: int) -> void:
+	_actualizar_hud_objetivos()
+
+# Bloque de objetivos del HUD. Se actualiza con cualquier puzzle:
+# terminales principales, señuelos reparables y pistas escaneables.
+func _actualizar_hud_objetivos() -> void:
+	if _lbl_pendientes == null:
+		return
+	var total_terminales: int = int(gestor_sala.total_tareas_puzzle) if gestor_sala else 3
+	var terminales: int = int(gestor_sala.tareas_completadas) if gestor_sala else 0
+	var total_pistas: int = _pistas.size()
+	var texto: String = "TERMINALES %d/%d\nSEÑUELOS %d/%d\nPISTAS %d/%d" % [
+		terminales, total_terminales,
+		_senuelos_completados, _total_senuelos,
+		_pistas_completadas, total_pistas
+	]
+	if _lbl_pendientes.text != texto:
+		_lbl_pendientes.text = texto
+
+func _al_cambiar_cooldown_linterna(en_cooldown: bool, tiempo_restante: float) -> void:
+	if _barra_linterna == null or _lbl_linterna == null:
+		return
+	var mostrar: bool = en_cooldown and _ya_entro
+	for nodo in [_fondo_linterna, _lbl_linterna, _barra_linterna, _icono_linterna]:
+		if nodo:
+			nodo.visible = mostrar
+	if not mostrar:
+		_barra_linterna.value = 0.0
+		return
+	var total: float = maxf(linterna.duracion_cooldown if linterna else 30.0, 0.01)
+	_barra_linterna.value = clampf((1.0 - tiempo_restante / total) * 100.0, 0.0, 100.0)
+	_lbl_linterna.text = "RECARGA %0.1fs" % tiempo_restante
 
 func _preparar_malla_enemigo() -> void:
 	if enemigo == null:
 		return
-	var malla = enemigo.get_node_or_null("Mesh")
-	if malla == null:
-		return
+	# La cápsula vieja queda oculta; la criatura se construye con varias piezas.
+	var malla_base = enemigo.get_node_or_null("Mesh")
+	if malla_base:
+		malla_base.visible = false
 	# Siempre se ve, pero como una mancha casi negra.
 	mat_enemigo_oscuro = StandardMaterial3D.new()
 	mat_enemigo_oscuro.albedo_color = Color(0.035, 0.035, 0.045, 1)
 	mat_enemigo_oscuro.emission = Color(0.02, 0.02, 0.03, 1)
 	mat_enemigo_oscuro.emission_enabled = true
-	# Dentro del visor se revela como contorno rojo reconocible.
+	# Dentro del visor se revela con el color del tipo de criatura.
 	mat_enemigo_claro = StandardMaterial3D.new()
 	mat_enemigo_claro.albedo_color = Color(0.85, 0.06, 0.06, 1)
 	mat_enemigo_claro.emission = Color(1.0, 0.12, 0.12, 1)
 	mat_enemigo_claro.emission_enabled = true
 	mat_enemigo_claro.emission_energy_multiplier = 2.0
-	malla.material_override = mat_enemigo_oscuro
-	malla.visible = true
+
+	# Colisión y sensor acordes a una criatura de ~3.3 m de alto.
+	var col = enemigo.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if col:
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.45
+		cap.height = 3.3
+		col.shape = cap
+		col.position = Vector3(0, 0.65, 0)
+	var sensor = enemigo.get_node_or_null("SensorDeteccion")
+	if sensor:
+		sensor.position.y = 2.0
+
+	var forma := Node3D.new()
+	forma.name = "FormaEnemigo"
+	enemigo.add_child(forma)
+	_mallas_enemigo.clear()
+
+	var torso := CapsuleMesh.new()
+	torso.radius = 0.38
+	torso.height = 1.5
+	var cabeza := SphereMesh.new()
+	cabeza.radius = 0.32
+	cabeza.height = 0.64
+	var hombros := BoxMesh.new()
+	hombros.size = Vector3(1.05, 0.18, 0.38)
+	var caderas := BoxMesh.new()
+	caderas.size = Vector3(0.72, 0.18, 0.34)
+	var brazo := CapsuleMesh.new()
+	brazo.radius = 0.12
+	brazo.height = 1.35
+	var pierna := CapsuleMesh.new()
+	pierna.radius = 0.16
+	pierna.height = 1.1
+
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Tronco", torso, Vector3(0, 0.8, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Hombros", hombros, Vector3(0, 1.45, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Cabeza", cabeza, Vector3(0, 2.0, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Caderas", caderas, Vector3(0, 0.05, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "BrazoIzq", brazo, Vector3(-0.58, 0.75, 0), Vector3(0, 0, 12)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "BrazoDer", brazo, Vector3(0.58, 0.75, 0), Vector3(0, 0, -12)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "PiernaIzq", pierna, Vector3(-0.2, -0.45, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "PiernaDer", pierna, Vector3(0.2, -0.45, 0)))
+
+	# Ojos rojos apagados por defecto: entidad.gd los enciende solo si te ve.
+	var ojo_mesh := SphereMesh.new()
+	ojo_mesh.radius = 0.055
+	ojo_mesh.height = 0.11
+	var mat_ojos := StandardMaterial3D.new()
+	mat_ojos.albedo_color = Color(1.0, 0.05, 0.05, 1)
+	mat_ojos.emission = Color(1.0, 0.02, 0.02, 1)
+	mat_ojos.emission_enabled = true
+	mat_ojos.emission_energy_multiplier = 4.0
+	var ojo_izq := _crear_parte_enemigo(forma, "OjoIzq", ojo_mesh, Vector3(-0.12, 2.05, -0.28))
+	var ojo_der := _crear_parte_enemigo(forma, "OjoDer", ojo_mesh, Vector3(0.12, 2.05, -0.28))
+	ojo_izq.material_override = mat_ojos
+	ojo_der.material_override = mat_ojos
+	ojo_izq.visible = false
+	ojo_der.visible = false
+
+func _crear_parte_enemigo(raiz: Node3D, nombre: String, mesh: Mesh, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var parte := MeshInstance3D.new()
+	parte.name = nombre
+	parte.mesh = mesh
+	parte.position = pos
+	parte.rotation_degrees = rot_deg
+	parte.material_override = mat_enemigo_oscuro
+	raiz.add_child(parte)
+	return parte
+
+func _aplicar_color_criatura() -> void:
+	if enemigo == null or mat_enemigo_claro == null:
+		return
+	var tipo: int = int(enemigo.get("tipo_criatura")) if enemigo.get("tipo_criatura") != null else 0
+	var colores: Array[Color] = [
+		Color(0.2, 0.9, 0.3, 1),   # Guardia: verde
+		Color(1.0, 0.85, 0.2, 1),  # Tímido: amarillo
+		Color(0.3, 0.55, 1.0, 1),  # Ciego: azul
+		Color(1.0, 0.45, 0.1, 1),  # Sordo: naranja
+		Color(0.8, 0.3, 1.0, 1),   # Espectro: morado
+	]
+	var c: Color = colores[tipo] if tipo >= 0 and tipo < colores.size() else Color(1, 0.1, 0.1, 1)
+	mat_enemigo_claro.albedo_color = c
+	mat_enemigo_claro.emission = c
 
 func _conectar(origen: Object, senal: StringName, destino: Object, metodo: StringName) -> void:
 	if origen == null or destino == null:
@@ -122,24 +684,44 @@ func _conectar(origen: Object, senal: StringName, destino: Object, metodo: Strin
 
 func _asignar_grupos_en(raiz: Node) -> void:
 	for nodo in raiz.find_children("*", "", true, false):
-		if nodo.name.begins_with("Terminal_"):
+		if nodo.name.begins_with("Terminal_") or nodo.name.begins_with("Senuelo_"):
 			if not nodo.is_in_group("terminal_datos"):
 				nodo.add_to_group("terminal_datos")
-		elif nodo.name.begins_with("Mueble_"):
-			if not nodo.is_in_group("mueble_registrable"):
-				nodo.add_to_group("mueble_registrable")
+			# La ronda de la criatura incluye terminales y señuelos.
+			if not nodo.is_in_group("patrulla_terminal"):
+				nodo.add_to_group("patrulla_terminal")
+		if nodo.has_meta("tipo_escondite"):
+			if not nodo.is_in_group("escondites"):
+				nodo.add_to_group("escondites")
 
-func _al_iniciar_sala(_numero: int, opciones: Array, criatura: int, _tiempo: float) -> void:
+func _al_iniciar_sala(_numero: int, opciones: Array, criatura: int, tiempo: float) -> void:
 	_opciones_entrada = opciones.duplicate()
 	# El gestor sortea la criatura; el nodo entidad debe adoptar ese tipo.
 	if enemigo != null and enemigo.has_method("configurar_tipo"):
 		enemigo.configurar_tipo(criatura)
 	_activar_sala(criatura)
 	_sincronizar_objeto()
+	if visor:
+		visor.tipo_entidad_actual = criatura
+		if visor.has_method("reiniciar_escaneo"):
+			visor.reiniciar_escaneo()
+	# El contador arranca en cuanto empieza la sala (lo emite el gestor).
+	_al_actualizar_tiempo(tiempo)
+
+func _al_actualizar_tiempo(segundos_restantes: float) -> void:
+	if lbl_tiempo == null:
+		return
+	var total: int = maxi(0, ceili(segundos_restantes))
+	var texto: String = "%02d:%02d" % [total / 60, total % 60]
+	if texto != _texto_tiempo_actual:
+		_texto_tiempo_actual = texto
+		lbl_tiempo.text = texto
+		# Últimos 30 segundos: avisa sin gritar, solo cambia el color.
+		lbl_tiempo.add_theme_color_override("font_color", Color(1.0, 0.45, 0.4, 1) if total <= 30 else Color(0.82, 0.92, 0.86, 1))
 
 # ---------- Controles ----------
 # Q (cámara) lo gestiona el propio CamaraVisor: herramienta fija e irremplazable.
-# Clic derecho: única acción del objeto. E: interactuar (reparar, recoger, rebuscar).
+# Clic derecho: acción del objeto. Clic izquierdo: reparar terminales (mantener).
 # Caja musical: mantén clic derecho para cargar (barra) y suelta para lanzar.
 # Linterna: mantén clic derecho para apuntar. Reloj: un clic derecho muestra el croquis.
 func _process(delta):
@@ -149,15 +731,36 @@ func _process(delta):
 		return
 	var tipo: int = int(gestor_sala.objeto_actual)
 
+	# Refresca la pista de texto 4 veces por segundo en vez de en cada evento.
+	_tiempo_texto_objeto += delta
+	if _tiempo_texto_objeto >= 0.25:
+		_tiempo_texto_objeto = 0.0
+		_actualizar_texto_objeto()
+
 	# Con la cámara desplegada (Q mantenido) la linterna se guarda por completo.
+	# Dentro de un escondite no se usa el visor: se mira con la cámara en tercera persona.
 	var con_camara: bool = visor != null and visor.visor_activo
+	# La visión nocturna la gestiona CamaraVisor al encenderse/apagarse.
 	if modelo_linterna:
-		modelo_linterna.visible = (tipo == 1 and not con_camara)
+		modelo_linterna.visible = (tipo == 1 and not con_camara and not jugador.oculto)
 	if linterna:
-		if con_camara:
+		if con_camara or jugador.oculto:
 			linterna.apuntar(false)
 		elif tipo == 1:
 			linterna.apuntar(Input.is_action_pressed("accion_principal"))
+
+	if jugador.oculto:
+		# Dentro del escondite no se usan objetos ni el visor; solo se mira alrededor.
+		if _cargando_caja and caja_musical:
+			_cargando_caja = false
+			caja_musical.cancelar_carga()
+		if _barra_caja:
+			_barra_caja.visible = false
+			_barra_caja.value = 0.0
+		for nodo in [_fondo_linterna, _lbl_linterna, _barra_linterna, _icono_linterna]:
+			if nodo:
+				nodo.visible = false
+		return
 
 	if not con_camara and tipo == 0 and caja_musical:
 		if Input.is_action_pressed("accion_principal"):
@@ -178,123 +781,375 @@ func _process(delta):
 func _unhandled_input(event):
 	if juego_bloqueado_por_borrado or _eleccion_pendiente or not _ya_entro:
 		return
+	if event.is_action_pressed("esconderse"):
+		_alternar_escondite()
+		return
+	if jugador and jugador.oculto:
+		return
 	if gestor_sala == null:
 		return
 
 	var tipo: int = int(gestor_sala.objeto_actual)
+	# Recoger la caja se atiende aquí, no solo desde su _process: así funciona
+	# aunque el jugador acabe de llegar en este mismo frame.
+	if tipo == 0 and caja_musical and is_instance_valid(caja_musical) and caja_musical.has_method("puede_recoger"):
+		var quiere_recoger: bool = event.is_action_pressed("interactuar") or event.is_action_pressed("accion_principal")
+		if quiere_recoger and caja_musical.puede_recoger():
+			caja_musical.actualizar_jugador(jugador.global_position)
+			if caja_musical.jugador_cerca:
+				caja_musical.recoger_y_cargar()
+				_cargando_caja = false
+				if _barra_caja:
+					_barra_caja.visible = false
+					_barra_caja.value = 0.0
+				_actualizar_texto_objeto()
+				return
 	if event.is_action_pressed("accion_principal"):
 		# La linterna y la caja se gestionan en _process (mantener/soltar).
 		if tipo == 2:
 			gestor_sala.usar_reloj()
-	elif event.is_action_pressed("interactuar"):
-		_interactuar()
+
+func _alternar_escondite() -> void:
+	if jugador == null:
+		return
+	if jugador.oculto:
+		jugador.salir_escondite()
+		_apagar_luz_escondite()
+		_escondite_actual = null
+		if gestor_sala:
+			gestor_sala.esta_escondido = false
+		# Al salir, el ruido vuelve a depender de cómo te mueves.
+		_nivel_ruido_actual = -1
+		_actualizar_indicador_ruido(0.0, false, false)
+		if linterna:
+			_al_cambiar_cooldown_linterna(linterna.tiempo_cooldown_restante > 0.0, linterna.tiempo_cooldown_restante)
+		_actualizar_texto_objeto()
+		return
+
+	var mejor: Node = null
+	var mejor_dist: float = 1.8
+	for nodo in get_tree().get_nodes_in_group("escondites"):
+		var d: float = jugador.global_position.distance_to(nodo.global_position)
+		if d < mejor_dist:
+			mejor_dist = d
+			mejor = nodo
+	if mejor == null:
+		return
+
+	var tipo_esc: String = str(mejor.get_meta("tipo_escondite", "casillero"))
+	var pos_dest: Vector3 = mejor.global_position
+	var ocultar_cuerpo: bool = false
+	var mirar_a: Vector3 = mejor.global_position
+
+	# Colocarse cerca del escondite (no teletransportarse al centro) y mirar hacia él.
+	var dir = (jugador.global_position - mejor.global_position)
+	dir.y = 0.0
+	dir = dir.normalized() if dir.length() > 0.1 else -mejor.global_transform.basis.z
+
+	if tipo_esc == "mueble":
+		pos_dest = mejor.global_position + dir * 0.9
+		pos_dest.y = jugador.global_position.y
+		ocultar_cuerpo = true
+	else:
+		# Casillero: el modelo entra dentro; la colisión se apaga en jugador.gd.
+		pos_dest = mejor.global_position
+		pos_dest.y = jugador.global_position.y
+		ocultar_cuerpo = false
+
+	_escondite_actual = mejor
+	if gestor_sala:
+		gestor_sala.esta_escondido = true
+	# Luz tenue hacia fuera del casillero: permite ver si la criatura se fue.
+	# No avisa a la criatura; solo ilumina.
+	_encender_luz_escondite(mejor, dir)
+	jugador.entrar_escondite(pos_dest, ocultar_cuerpo, mirar_a)
+	if enemigo and enemigo.has_method("perder_vision_jugador"):
+		enemigo.perder_vision_jugador()
+	# El HUD no se actualiza en _physics_process mientras estás oculto.
+	_actualizar_indicador_ruido(0.0, false, false)
 	_actualizar_texto_objeto()
 
-func _interactuar() -> void:
-	# Los terminales y la caja comprueban E por sí mismos. Aquí solo rebuscamos muebles.
-	for mueble in get_tree().get_nodes_in_group("mueble_registrable"):
-		var id: int = mueble.get_instance_id()
-		if _muebles_registrados.has(id):
-			continue
-		if jugador.global_position.distance_to(mueble.global_position) <= 2.6:
-			_muebles_registrados[id] = true
-			if gestor_sala and gestor_sala.has_method("recoger_cura_en_sala"):
-				gestor_sala.recoger_cura_en_sala(1)
-			break
+# El Guardia llega al casillero donde perdió al jugador y lo saca de un tirón.
+func _al_sacar_jugador_de_escondite(escondite: Node3D) -> void:
+	if jugador == null or not jugador.oculto or _escondite_actual == null:
+		return
+	if escondite != null and _escondite_actual != escondite:
+		return
+	jugador.salir_escondite(true)
+	_apagar_luz_escondite()
+	_escondite_actual = null
+	if gestor_sala:
+		gestor_sala.esta_escondido = false
+	_nivel_ruido_actual = -1
+	_actualizar_indicador_ruido(0.0, false, false)
+	if linterna:
+		_al_cambiar_cooldown_linterna(linterna.tiempo_cooldown_restante > 0.0, linterna.tiempo_cooldown_restante)
+	if enemigo and enemigo.has_method("forzar_persecucion"):
+		enemigo.forzar_persecucion(jugador.global_position)
+	_actualizar_texto_objeto()
+
+# Se enciende solo mientras estás escondido. Es una luz muda: nadie la recibe
+# como estímulo, así que esconderte delata tan poco como antes.
+func _encender_luz_escondite(escondite: Node3D, dir_salida: Vector3) -> void:
+	_apagar_luz_escondite()
+	if escondite == null:
+		return
+	_luz_escondite = escondite.get_node_or_null("LuzEscondite") as OmniLight3D
+	if _luz_escondite == null:
+		_luz_escondite = OmniLight3D.new()
+		_luz_escondite.name = "LuzEscondite"
+		_luz_escondite.shadow_enabled = false
+		escondite.add_child(_luz_escondite)
+	_luz_escondite.light_color = Color(1.0, 0.86, 0.66, 1.0)
+	_luz_escondite.light_energy = 0.9
+	_luz_escondite.omni_range = 5.0
+	_luz_escondite.omni_attenuation = 1.8
+	# En un casillero la puerta está en +Z local: poner la luz en el umbral
+	# ilumina al jugador y al mueble por dentro, y deja ver la zona de fuera.
+	var frente: Vector3 = escondite.global_transform.basis.z.normalized()
+	var salida: Vector3 = frente
+	if str(escondite.get_meta("tipo_escondite", "casillero")) != "casillero":
+		salida = dir_salida.normalized() if dir_salida.length() > 0.01 else frente
+	_luz_escondite.global_position = escondite.global_position + Vector3.UP * 1.2 + salida * 0.55
+	_luz_escondite.visible = true
+
+func _apagar_luz_escondite() -> void:
+	if _luz_escondite and is_instance_valid(_luz_escondite):
+		_luz_escondite.visible = false
+	_luz_escondite = null
 
 func _actualizar_texto_objeto() -> void:
 	if lbl_objeto == null or gestor_sala == null:
 		return
+	# HUD mínimo: una línea para el objeto y otra solo cuando hay algo cerca.
 	var nombres: Array[String] = ["CAJA MUSICAL", "LINTERNA", "RELOJ"]
-	var tipo: int = int(gestor_sala.objeto_actual)
-	var instruccion: String
-	if tipo == 0:
-		instruccion = "mantener para cargar, soltar para lanzar"
-	elif tipo == 1:
-		instruccion = "mantener para apuntar"
+	var acciones: Array[String] = ["clic der.: cargar / soltar", "clic der.: apuntar", "clic der.: croquis"]
+	var i: int = clampi(int(gestor_sala.objeto_actual), 0, 2)
+	var texto: String = "%s · %s" % [nombres[i], acciones[i]]
+	if jugador and jugador.oculto:
+		texto += "\nEspacio: salir"
 	else:
-		instruccion = "pulsar para ver el croquis"
-	lbl_objeto.text = "Episodio 1 | Punto: %s\nObjeto: %s\nClic derecho: %s\nQ mantener: cámara | E: interactuar | Ctrl: agacharse | Shift: correr" % [_checkpoint_nombre, nombres[tipo], instruccion]
+		if i == 0 and caja_musical and is_instance_valid(caja_musical):
+			if caja_musical.has_method("puede_recoger") and caja_musical.puede_recoger() and caja_musical.jugador_cerca:
+				texto += "\nE / clic der.: recoger"
+			elif caja_musical.has_method("puede_reparar") and caja_musical.puede_reparar() and caja_musical.jugador_cerca:
+				texto += "\nE: reparar caja"
+		if _hay_escondite_cerca():
+			texto += "\nEspacio: esconderse"
+	if texto != _texto_objeto_actual:
+		_texto_objeto_actual = texto
+		lbl_objeto.text = texto
+
+func _hay_escondite_cerca() -> bool:
+	if jugador == null:
+		return false
+	for nodo in get_tree().get_nodes_in_group("escondites"):
+		if jugador.global_position.distance_to(nodo.global_position) < 1.8:
+			return true
+	return false
+
+func _actualizar_indicador_ruido(vel_jug: float, agachado: bool, usando_visor: bool = false) -> void:
+	if lbl_ruido == null:
+		return
+	var nivel: int = 0
+	if jugador and jugador.oculto:
+		# Escondido: sano suena bajo; herido suena medio (te delata un poco más).
+		var herido: bool = gestor != null and int(gestor.estado_salud) != 0
+		nivel = 1 if herido else 0
+	elif _nivel_ruido_escaneo >= 0:
+		# Escaneo: 0-70% medio, 70-90% alto, 90-100% muy alto.
+		nivel = _nivel_ruido_escaneo
+	elif usando_visor:
+		nivel = 1
+	elif agachado or vel_jug < 0.5:
+		nivel = 0
+	elif vel_jug < 5.2:
+		nivel = 1
+	else:
+		nivel = 2
+
+	var textos: Array[String] = ["RUIDO BAJO", "RUIDO MEDIO", "RUIDO ALTO", "RUIDO MUY ALTO"]
+	var colores: Array[Color] = [
+		Color(0.5, 1.0, 0.5, 1),
+		Color(1.0, 0.9, 0.3, 1),
+		Color(1.0, 0.35, 0.35, 1),
+		Color(1.0, 0.12, 0.12, 1)
+	]
+	var i: int = clampi(nivel, 0, 3)
+	var texto: String = textos[i]
+	var color: Color = colores[i]
+	# Evita reescribir la etiqueta 60 veces por segundo con el mismo texto.
+	if texto != _texto_ruido_actual:
+		_texto_ruido_actual = texto
+		lbl_ruido.text = texto
+		lbl_ruido.add_theme_color_override("font_color", color)
+	# Solo avisa al cambiar de nivel: correr no debe dar la posición exacta cada frame.
+	if nivel != _nivel_ruido_actual:
+		_nivel_ruido_actual = nivel
+		if enemigo and enemigo.has_method("recibir_nivel_ruido_jugador"):
+			enemigo.recibir_nivel_ruido_jugador(nivel, jugador.global_position)
 
 func _al_emitir_ruido_caja(_nivel: float, posicion_ruido: Vector3):
-	for criatura in get_tree().get_nodes_in_group("criaturas"):
-		if criatura.has_method("recibir_estimulo_ruido"):
-			if criatura.global_position.distance_to(posicion_ruido) <= caja_musical.radio_ruido:
-				criatura.recibir_estimulo_ruido(posicion_ruido, caja_musical)
+	if enemigo == null or not enemigo.has_method("recibir_estimulo_ruido"):
+		return
+	if enemigo.global_position.distance_to(posicion_ruido) <= caja_musical.radio_ruido:
+		enemigo.recibir_estimulo_ruido(posicion_ruido, caja_musical)
 
-func _al_reparar_terminal(_nombre_nodo: String) -> void:
+func _al_reparar_terminal(nombre_nodo: String) -> void:
+	# Los señuelos tienen su propio contador y no abren el portal.
+	if nombre_nodo.begins_with("Senuelo") or nombre_nodo.begins_with("Señuelo"):
+		_al_reparar_senuelo(nombre_nodo)
+		return
 	if gestor_sala and gestor_sala.has_method("completar_tarea_puzzle"):
 		gestor_sala.completar_tarea_puzzle()
-	# El checkpoint solo aparece al terminar la sala (puzzle completo).
-	if gestor_sala and gestor_sala.esta_puzzle_completo and not _sala_completada:
-		_sala_completada = true
-		var sala = _sala_actual()
-		var salida = sala.get_node_or_null("Salida") if sala else null
-		_checkpoint_pos = salida.global_position + Vector3(0, 1, 3) if salida else Vector3(0, 1, -24)
-		_checkpoint_nombre = "Salida de la sala"
-		_actualizar_texto_objeto()
+	_actualizar_hud_objetivos()
+
+func _al_reparar_senuelo(nombre_nodo: String) -> void:
+	_senuelos_completados = mini(_total_senuelos, _senuelos_completados + 1)
+	_actualizar_hud_objetivos()
+	if _senuelos_completados >= _total_senuelos:
+		_mensaje_pista = "PUZZLE SECUNDARIO COMPLETO · 3/3 SEÑUELOS"
+		_tiempo_mensaje_pista = 6.0
+	else:
+		_mensaje_pista = "%s · SEÑUELO REPARADO %d/%d" % [nombre_nodo, _senuelos_completados, _total_senuelos]
+		_tiempo_mensaje_pista = 4.0
+	_actualizar_hud_pista(0.0)
+
+func _al_activar_portal() -> void:
+	# El puzzle ya está completo: abrir el portal activa la salida y el checkpoint.
+	if not gestor_sala or not gestor_sala.has_method("activar_salida"):
+		return
+	if not gestor_sala.activar_salida():
+		return
+	_sala_completada = true
+	var sala = _sala_actual()
+	var salida = sala.get_node_or_null("Salida") if sala else null
+	_checkpoint_pos = salida.global_position + Vector3(0, 1, 4.5) if salida else Vector3(0, 1, -36)
+	_actualizar_texto_objeto()
+	_al_actualizar_ayuda_objetivo(portal_salida)
+
+func _al_cruzar_portal() -> void:
+	# El jugador entró en el portal abierto: se acabó la sala, vuelta al menú.
+	if juego_bloqueado_por_borrado:
+		return
+	juego_bloqueado_por_borrado = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _lbl_ayuda_terminal:
+		_lbl_ayuda_terminal.text = "SALIDA ALCANZADA · VOLVIENDO AL MENÚ"
+		_lbl_ayuda_terminal.visible = true
+	if jugador:
+		jugador.set_physics_process(false)
+	await get_tree().create_timer(0.7).timeout
+	get_tree().change_scene_to_file(escena_menu_inicio)
 
 func _al_cambiar_revelado(revelando: bool, estatica: float) -> void:
 	if audio and audio.has_method("actualizar_visor_audio"):
 		var activo: bool = visor.visor_activo if visor else false
 		audio.actualizar_visor_audio(activo, estatica, revelando)
 
+func _al_actualizar_escaneo(_progreso: float, nivel: int, _completado: bool) -> void:
+	# -1 = no hay escaneo activo; 1/2/3 = medio/alto/muy alto.
+	_nivel_ruido_escaneo = nivel
+
 func _al_actualizar_sonar(angulo: float, intensidad: float) -> void:
 	# El punto se desplaza alrededor del círculo; no gira sobre sí mismo.
-	var punto = visor.get_node_or_null("Overlay/Sonar/PuntoEnemigo") if visor else null
-	if punto:
-		punto.visible = intensidad > 0.0
-		punto.position = Vector2(-sin(angulo), -cos(angulo)) * 42.0
-		punto.modulate.a = 0.45 + 0.55 * intensidad
+	if punto_enemigo:
+		punto_enemigo.visible = intensidad > 0.0
+		punto_enemigo.position = Vector2(-sin(angulo), -cos(angulo)) * 70.0
+		punto_enemigo.modulate.a = 0.45 + 0.55 * intensidad
 
 func _al_actualizar_salida_sonar(visible_en_sonar: bool, angulo: float, _distancia: float) -> void:
-	var marca = visor.get_node_or_null("Overlay/Sonar/MarcaSalida") if visor else null
-	if marca:
-		marca.visible = visible_en_sonar
-		marca.position = Vector2(-sin(angulo), -cos(angulo)) * 42.0
+	if marca_salida:
+		marca_salida.visible = visible_en_sonar
+		marca_salida.position = Vector2(-sin(angulo), -cos(angulo)) * 70.0
 
-func _al_stunear_criatura(_criatura: Node, _duracion: float) -> void:
-	pass
+func _al_recibir_golpe() -> void:
+	# Escondido la criatura no puede alcanzarte, aunque ya viniera persiguiéndote.
+	if juego_bloqueado_por_borrado or (jugador and jugador.oculto):
+		return
+	if gestor and gestor.has_method("recibir_golpe"):
+		gestor.recibir_golpe()
 
-func _al_cambiar_cooldown_linterna(_en_cooldown: bool, _tiempo: float) -> void:
-	pass
+func _al_cambiar_salud(estado: int, _integridad: float) -> void:
+	# Golpeado o muerto: suena el golpe en el jugador (SANO no suena).
+	if estado >= 1 and jugador and jugador.has_method("reproducir_golpe"):
+		jugador.reproducir_golpe()
+	if lbl_salud == null:
+		return
+	var textos: Array[String] = ["SANO", "GOLPEADO", "MUERTO"]
+	var colores: Array[Color] = [Color(0.4, 1.0, 0.4, 1), Color(1.0, 0.85, 0.2, 1), Color(1.0, 0.3, 0.3, 1)]
+	var i: int = clampi(estado, 0, 2)
+	lbl_salud.text = textos[i]
+	lbl_salud.add_theme_color_override("font_color", colores[i])
 
-# ---------- Salas por tipo de criatura ----------
-# 0=Guardia, 1=Tímido, 2=Ciego, 3=Sordo, 4=Espectro.
+# ---------- Sala ----------
+# Ahora solo hay un mapa. Sigue siendo aleatorio el objeto y la criatura.
 func _sala_actual() -> Node:
-	var tipo: int = int(gestor_sala.criatura_actual) if gestor_sala else 0
-	return get_node_or_null("Sala_" + str(tipo))
+	return get_node_or_null("Sala_0")
 
-func _activar_sala(tipo: int) -> void:
-	for i in range(5):
-		var sala = get_node_or_null("Sala_" + str(i))
-		if sala:
-			sala.visible = i == tipo
-			# Apartar las salas inactivas evita que sus puertas y muros bloqueen al jugador.
-			sala.position = Vector3.ZERO if i == tipo else Vector3(0, -1000, 0)
-			sala.set_process(i == tipo)
-			sala.set_physics_process(i == tipo)
+func _activar_sala(_tipo_criatura: int) -> void:
+	_terminales_activos.clear()
+	var sala = _sala_actual()
+	if sala:
+		sala.visible = true
+		sala.position = Vector3.ZERO
+		sala.set_process(true)
+		sala.set_physics_process(true)
+		for terminal in sala.find_children("Terminal_*", "", true, false):
+			terminal.set_process(true)
+			_terminales_activos.append(terminal)
+		# Los señuelos también son reparables: entran en la lista de objetivos
+		# para que el HUD muestre su progreso y su ayuda contextual.
+		for senuelo in sala.find_children("Senuelo_*", "", true, false):
+			senuelo.set_process(true)
+			_terminales_activos.append(senuelo)
 	_checkpoint_pos = POSICION_EXTERIOR
-	_checkpoint_nombre = "Entrada"
 	_sala_completada = false
 	_cargando_caja = false
+	_apagar_luz_escondite()
+	if visor:
+		visor.puede_escanear = false
+	_escondite_actual = null
+	if gestor_sala:
+		gestor_sala.esta_escondido = false
 	if _barra_caja:
 		_barra_caja.visible = false
 		_barra_caja.value = 0.0
-	_muebles_registrados.clear()
+	# Fuerza a repintar el HUD de ruido en la sala nueva.
+	_nivel_ruido_actual = -1
+	_texto_ruido_actual = ""
 	_ya_entro = false
 	_eleccion_pendiente = false
 	_puerta_abierta = false
+	_actualizar_visibilidad_hud()
 	if jugador:
+		jugador.oculto = false
+		jugador.set_physics_process(true)
 		jugador.global_position = POSICION_EXTERIOR
 	if enemigo:
-		enemigo.global_position = Vector3(10, 1, -20)
+		# Dentro del pasillo lateral de la sala (antes aparecía detrás del muro).
+		enemigo.global_position = Vector3(6, 1, -16)
 		enemigo.estado_actual = 0
 		enemigo.velocity = Vector3.ZERO
+	_aplicar_color_criatura()
 	# Los terminales de la sala anterior pueden haber quedado completados.
 	for terminal in get_tree().get_nodes_in_group("terminal_datos"):
 		if terminal.has_method("reiniciar"):
 			terminal.reiniciar()
+	if portal_salida and portal_salida.has_method("reiniciar"):
+		portal_salida.reiniciar()
+	# Las pistas y las marcas de señuelos también se reinician con la sala.
+	_pistas_completadas = 0
+	_senuelos_completados = 0
+	_pista_actual = null
+	_mensaje_pista = ""
+	_tiempo_mensaje_pista = 0.0
+	for pista in _pistas:
+		if is_instance_valid(pista) and pista.has_method("reiniciar"):
+			pista.reiniciar()
+	_limpiar_senuelos_marcados()
+	_actualizar_hud_pista(0.0)
+	_actualizar_hud_objetivos()
 	_actualizar_texto_objeto()
 
 # ---------- Entrada a la sala ----------
@@ -345,11 +1200,10 @@ func _sincronizar_objeto() -> void:
 		if tipo != 1:
 			linterna.apuntar(false)
 	if caja_musical:
-		if tipo == 0:
-			caja_musical.reiniciar()
-			caja_musical.set_process(true)
-		else:
-			caja_musical.set_process(false)
+		# reiniciar también apaga la música si la caja estaba sonando.
+		caja_musical.reiniciar()
+		caja_musical.set_process(tipo == 0)
+		if tipo != 0:
 			caja_musical.visible = false
 	_actualizar_texto_objeto()
 
@@ -372,6 +1226,7 @@ func _animar_puerta(abrir: bool) -> void:
 # ---------- Borrado / Game Over ----------
 func _al_iniciar_borrado_sala(duracion: float):
 	juego_bloqueado_por_borrado = true
+	_apagar_luz_escondite()
 	if visor and visor.visor_activo:
 		visor.reiniciar()
 
@@ -415,6 +1270,9 @@ func boton_reintentar_sala_presionado():
 	var sala = _sala_actual()
 	if sala:
 		sala.scale = Vector3.ONE
+	_apagar_luz_escondite()
+	if visor:
+		visor.puede_escanear = false
 	if jugador:
 		jugador.scale = Vector3.ONE
 		# El episodio se reanuda desde el último punto de control.
@@ -425,6 +1283,7 @@ func boton_reintentar_sala_presionado():
 			jugador.reiniciar()
 	juego_bloqueado_por_borrado = false
 	_ya_entro = _checkpoint_pos != POSICION_EXTERIOR
+	_actualizar_visibilidad_hud()
 	_eleccion_pendiente = false
 	_puerta_abierta = false
 	_opciones_entrada.clear()
@@ -436,10 +1295,14 @@ func boton_reintentar_sala_presionado():
 			nodo.reiniciar()
 	if _sala_completada:
 		visor.establecer_salida_revelada(true)
+		if portal_salida and portal_salida.has_method("reactivar"):
+			portal_salida.reactivar()
 	else:
 		for terminal in get_tree().get_nodes_in_group("terminal_datos"):
 			if terminal.has_method("reiniciar"):
 				terminal.reiniciar()
+		if portal_salida and portal_salida.has_method("reiniciar"):
+			portal_salida.reiniciar()
 
 	if gestor and gestor.has_method("reiniciar"):
 		gestor.reiniciar()
@@ -452,52 +1315,84 @@ func boton_reintentar_sala_presionado():
 		gestor_sala.reintentar_sala_actual()
 	_sincronizar_objeto()
 
-func _physics_process(_delta):
+func _physics_process(delta):
 	if not jugador or juego_bloqueado_por_borrado:
+		return
+	if jugador.oculto:
 		return
 
 	var pos_jug = jugador.global_position
 
 	# La puerta abierta indica que ya se eligió: evita reabrir el selector.
 	if not _ya_entro and not _eleccion_pendiente and not _puerta_abierta:
-		if absf(pos_jug.x) <= 2.4 and pos_jug.z >= 10.0 and pos_jug.z <= 13.8:
+		if absf(pos_jug.x) <= 3.6 and pos_jug.z >= 13.0 and pos_jug.z <= 16.0:
 			_abrir_selector()
 
-	if _puerta_abierta and not _ya_entro and pos_jug.z < 10.2:
+	# Cierra la puerta detrás del jugador cuando ya está dentro de la sala.
+	if _puerta_abierta and not _ya_entro and pos_jug.z < 10.5:
 		_ya_entro = true
+		if visor:
+			visor.puede_escanear = true
+		_actualizar_visibilidad_hud()
 		_animar_puerta(false)
 
 	if _eleccion_pendiente:
 		return
 
-	var vel_jug = jugador.velocity.length()
+	# Solo cuenta lo que se mueve por el suelo: caer no debe sonar como correr.
+	var vel_jug: float = Vector2(jugador.velocity.x, jugador.velocity.z).length()
 	var frente_jug = -jugador.global_transform.basis.z
 
-	for terminal in get_tree().get_nodes_in_group("terminal_datos"):
-		if terminal.has_method("actualizar_estado_jugador"):
+	var objetivo_cerca = null
+	for terminal in _terminales_activos:
+		if is_instance_valid(terminal) and terminal.has_method("actualizar_estado_jugador"):
 			terminal.actualizar_estado_jugador(pos_jug)
+			if objetivo_cerca == null and terminal.get("jugador_cerca") == true:
+				objetivo_cerca = terminal
+
+	# El portal solo se puede abrir cuando ya están reparados los tres terminales.
+	if portal_salida and is_instance_valid(portal_salida) and portal_salida.has_method("actualizar_estado_jugador"):
+		var puede: bool = _ya_entro and gestor_sala != null and gestor_sala.sala_activa and gestor_sala.esta_puzzle_completo and not _sala_completada
+		portal_salida.actualizar_estado_jugador(pos_jug, puede)
+		if objetivo_cerca == null and portal_salida.get("jugador_cerca") == true:
+			objetivo_cerca = portal_salida
+	_al_actualizar_ayuda_objetivo(objetivo_cerca)
 
 	if caja_musical and int(gestor_sala.objeto_actual) == 0:
 		caja_musical.actualizar_jugador(pos_jug)
 
+	var usando_visor: bool = visor != null and visor.visor_activo
+	# El visor puede abrirse en el lobby, pero no escanea hasta pasar la puerta.
+	if visor:
+		visor.puede_escanear = _ya_entro
+	_procesar_pistas(delta)
+	# Detectar antes de actualizar HUD y sensor: el ruido corresponde a este frame.
+	if enemigo and visor:
+		visor.procesar_deteccion(pos_jug, frente_jug, enemigo.global_position)
+	_actualizar_indicador_ruido(vel_jug, jugador.agachado_actual, usando_visor)
 	if audio and audio.has_method("actualizar_movimiento_jugador"):
 		audio.actualizar_movimiento_jugador(vel_jug, jugador.agachado_actual)
 
 	if enemigo:
 		var pos_ene = enemigo.global_position
-		# Agacharse no genera ningún estímulo de ruido para la criatura.
+		# Agacharse no genera ruido, salvo que se esté usando la cámara.
 		var vel_ruido: float = 0.0 if jugador.agachado_actual else vel_jug
+		if usando_visor:
+			# Sin ver a la criatura queda medio (4.0). Al verla manda el porcentaje.
+			var lvl: int = _nivel_ruido_escaneo if _nivel_ruido_escaneo >= 0 else 1
+			if lvl >= 3:
+				vel_ruido = 7.0
+			elif lvl == 2:
+				vel_ruido = 5.5
+			else:
+				vel_ruido = 4.0
 		enemigo.actualizar_datos_jugador(pos_jug, vel_ruido)
 
-		if visor:
-			visor.procesar_deteccion(pos_jug, frente_jug, pos_ene)
-
 		# La mancha siempre está ahí; el visor revela solo dentro de su zona (derecha 2/3).
-		var malla = enemigo.get_node_or_null("Mesh")
-		if malla:
+		if _mallas_enemigo.size() > 0:
 			var en_visor: bool = false
 			if visor and visor.visor_activo and camara_3d:
-				var punto: Vector3 = pos_ene + Vector3.UP * 1.0
+				var punto: Vector3 = pos_ene + Vector3.UP * 1.8
 				var hacia: Vector3 = punto - camara_3d.global_position
 				var frente_cam: Vector3 = -camara_3d.global_transform.basis.z
 				if frente_cam.dot(hacia) > 0.0:
@@ -505,7 +1400,10 @@ func _physics_process(_delta):
 					var tam: Vector2 = get_viewport().get_visible_rect().size
 					var encuadre := Rect2(Vector2(tam.x / 3.0, 0.0), Vector2(tam.x * 2.0 / 3.0, tam.y))
 					en_visor = encuadre.has_point(pantalla)
-			malla.material_override = mat_enemigo_claro if en_visor else mat_enemigo_oscuro
+			if en_visor != _enemigo_en_visor:
+				_enemigo_en_visor = en_visor
+				for malla in _mallas_enemigo:
+					malla.material_override = mat_enemigo_claro if en_visor else mat_enemigo_oscuro
 
 		if linterna:
 			linterna.evaluar_iluminacion_criatura(enemigo)

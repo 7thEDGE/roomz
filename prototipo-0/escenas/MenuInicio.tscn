@@ -1,19 +1,34 @@
 [gd_scene format=3 uid="uid://dam1e7qlcd5a3"]
 
 [ext_resource type="Script" uid="uid://go6rg65clpbt" path="res://menu_inicio.gd" id="1_4rho0"]
+[ext_resource type="Script" path="res://control_graficos.gd" id="2_ctrfg"]
+[ext_resource type="Script" path="res://control_sensibilidad.gd" id="3_sens"]
 
 [node name="MenuInicio" type="Control" unique_id=517684352]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 script = ExtResource("1_4rho0")
+
+[node name="VistaPrevia" type="SubViewportContainer" parent="."]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+stretch = true
+mouse_filter = 2
+
+[node name="EscenaPreview" type="SubViewport" parent="VistaPrevia"]
+handle_input = false
+transparent_bg = false
 
 [node name="Fondo" type="ColorRect" parent="." unique_id=726481385]
 layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.05, 0.07, 0.12, 1)
+color = Color(0.02, 0.03, 0.06, 0.42)
 
 [node name="ContenedorMenu" type="Control" parent="." unique_id=1462525829]
 anchors_preset = 0
@@ -22,12 +37,15 @@ anchor_bottom = 1.0
 
 [node name="CenterContainer" type="CenterContainer" parent="ContenedorMenu" unique_id=1751371072]
 layout_mode = 0
-anchor_right = 1.0
+anchor_right = 0.0
 anchor_bottom = 1.0
+offset_left = 70.0
+offset_right = 390.0
 
 [node name="VBoxContainer" type="VBoxContainer" parent="ContenedorMenu/CenterContainer" unique_id=784676631]
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
+theme_override_constants/separation = 14
 
 [node name="LblTitulo" type="Label" parent="ContenedorMenu/CenterContainer/VBoxContainer" unique_id=576360882]
 layout_mode = 2
@@ -41,13 +59,75 @@ custom_minimum_size = Vector2(230, 46)
 layout_mode = 2
 text = "JUGAR"
 
+[node name="BtnGraficos" type="Button" parent="ContenedorMenu/CenterContainer/VBoxContainer"]
+custom_minimum_size = Vector2(230, 46)
+layout_mode = 2
+text = "AJUSTES"
+
 [node name="BtnSalir" type="Button" parent="ContenedorMenu/CenterContainer/VBoxContainer" unique_id=599122922]
 custom_minimum_size = Vector2(230, 46)
 layout_mode = 2
 text = "SALIR"
 
-[node name="LblPista" type="Label" parent="ContenedorMenu/CenterContainer/VBoxContainer" unique_id=124713480]
+[node name="PanelGraficos" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -430.0
+offset_top = -140.0
+offset_right = -40.0
+offset_bottom = 140.0
+grow_horizontal = 0
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="PanelGraficos"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.8, 0.9, 1)
-text = "Proyecto de terror - pulsa JUGAR para entrar"
+theme_override_constants/separation = 10
+script = ExtResource("2_ctrfg")
+
+[node name="LblTituloAjustes" type="Label" parent="PanelGraficos/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "AJUSTES"
 horizontal_alignment = 1
+
+[node name="LblGraficos" type="Label" parent="PanelGraficos/VBox"]
+layout_mode = 2
+text = "OPCIONES GRÁFICAS"
+horizontal_alignment = 1
+
+[node name="BotonCambiarGraficos" type="Button" parent="PanelGraficos/VBox"]
+custom_minimum_size = Vector2(330, 42)
+layout_mode = 2
+text = "Gráficos"
+
+[node name="Separador" type="HSeparator" parent="PanelGraficos/VBox"]
+layout_mode = 2
+
+[node name="AjusteSensibilidad" type="VBoxContainer" parent="PanelGraficos/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+script = ExtResource("3_sens")
+
+[node name="LblSensibilidad" type="Label" parent="PanelGraficos/VBox/AjusteSensibilidad"]
+layout_mode = 2
+text = "SENSIBILIDAD DE CÁMARA"
+horizontal_alignment = 1
+
+[node name="HSliderSensibilidad" type="HSlider" parent="PanelGraficos/VBox/AjusteSensibilidad"]
+custom_minimum_size = Vector2(330, 24)
+layout_mode = 2
+min_value = 0.25
+max_value = 2.5
+step = 0.05
+value = 1.0
+
+[node name="LblValor" type="Label" parent="PanelGraficos/VBox/AjusteSensibilidad"]
+layout_mode = 2
+text = "Sensibilidad: 1.00x"
+horizontal_alignment = 1
+
+[connection signal="pressed" from="PanelGraficos/VBox/BotonCambiarGraficos" to="PanelGraficos/VBox" method="_on_boton_cambiar_graficos_pressed"]
