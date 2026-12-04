@@ -11,9 +11,9 @@ signal luz_apuntando_criatura(criatura: Node, en_cara: bool)
 @export var duracion_stun: float = 4.0
 @export var duracion_cooldown: float = 30.0
 
-const ENERGIA_NORMAL: float = 10.0
+const ENERGIA_NORMAL: float = 14.0
 # Brillo reducido mientras se recarga; vuelve a ENERGIA_NORMAL al estar lista.
-const ENERGIA_RECARGA: float = 2.2
+const ENERGIA_RECARGA: float = 3.0
 
 @onready var lente = get_parent().get_node_or_null("ModeloLinterna/Lente")
 
@@ -57,10 +57,10 @@ func _configurar_modelo() -> void:
 		return
 	for malla in modelo.find_children("*", "MeshInstance3D", true, false):
 		malla.layers = 2
-	var lente := modelo.get_node_or_null("Lente") as Node3D
-	if lente:
+	var lente_nodo := modelo.get_node_or_null("Lente") as Node3D
+	if lente_nodo:
 		# Origen de luz justo delante de la lente: el modelo queda detrás.
-		position = camara.to_local(lente.global_position) + Vector3(0, 0, -0.05)
+		position = camara.to_local(lente_nodo.global_position) + Vector3(0, 0, -0.05)
 
 func _actualizar_lente(encendida: bool) -> void:
 	_actualizar_brillo_lente(0.8 if encendida else 0.0)

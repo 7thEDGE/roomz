@@ -9,7 +9,7 @@ func _ready() -> void:
 
 	var config := ConfigFile.new()
 	if config.load(RUTA_CONFIG) == OK:
-		var quiere_compatible: bool = bool(config.get_value("graficos", "modo_compatible", false))
+		var quiere_compatible: bool = config.get_value("graficos", "modo_compatible", false) == true
 		var ya_esta_en_compatible := es_modo_compatible()
 
 		# Si guardó "compatible" pero abrió con otro renderer, reinicia.

@@ -3,7 +3,7 @@
 # Usa ruido de Godot para crear albedo, rugosidad y mapa de normales.
 extends Node3D
 
-const TAM_TEX: int = 256
+const TAM_TEX: int = 128
 const ESCALA_TEX: float = 0.22
 
 var _ruido_base := FastNoiseLite.new()
@@ -96,10 +96,6 @@ func _crear_material(base: Color, mancha: Color, metalico: float, rugosidad: flo
 			var r: float = clampf((rugosidad + (h - 0.5) * 0.32) * 255.0, 0.0, 255.0)
 			img_rugosidad.set_pixel(x, y, Color8(int(r), int(r), int(r)))
 
-	img_albedo.generate_mipmaps()
-	img_rugosidad.generate_mipmaps()
-	img_normal.generate_mipmaps()
-
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = ImageTexture.create_from_image(img_albedo)
 	mat.roughness_texture = ImageTexture.create_from_image(img_rugosidad)
@@ -111,5 +107,5 @@ func _crear_material(base: Color, mancha: Color, metalico: float, rugosidad: flo
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3(ESCALA_TEX, ESCALA_TEX, ESCALA_TEX)
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return mat

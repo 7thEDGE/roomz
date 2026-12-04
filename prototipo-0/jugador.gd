@@ -129,7 +129,7 @@ func _physics_process(delta):
 
 	move_and_slide()
 
-func entrar_escondite(pos_destino: Vector3, ocultar_cuerpo: bool, mirar_a: Vector3) -> void:
+func entrar_escondite(pos_destino: Vector3, _ocultar_cuerpo: bool, mirar_a: Vector3) -> void:
 	if oculto or _tween_escondite and _tween_escondite.is_running():
 		return
 	_pos_antes_esconder = global_position
@@ -252,10 +252,10 @@ func configurar_luz_nocturna(activa: bool) -> void:
 		# Luz personal tenue y cálida: permite orientarse sin iluminar como una lámpara.
 		# Sigue sin atraer a la criatura: nunca pasa por recibir_estimulo_luz().
 		_luz_propia.light_color = Color(1.0, 0.93, 0.82, 1)
-		_luz_propia.light_energy = 0.35
-		_luz_propia.light_indirect_energy = 0.2
-		_luz_propia.omni_range = 8.5
-		_luz_propia.omni_attenuation = 1.8
+		_luz_propia.light_energy = 0.9
+		_luz_propia.light_indirect_energy = 0.5
+		_luz_propia.omni_range = 11.0
+		_luz_propia.omni_attenuation = 1.6
 
 func _crear_golpe() -> AudioStreamWAV:
 	# Golpe seco generado por código: un tono bajo que cae y un poco de ruido.

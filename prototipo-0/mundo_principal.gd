@@ -78,6 +78,11 @@ var _fondo_pista: ColorRect = null
 var _mensaje_pista: String = ""
 var _tiempo_mensaje_pista: float = 0.0
 
+# Efecto de sangre al recibir golpe.
+var _vigneta_sangre: ColorRect = null
+var _particulas_sangre: CPUParticles2D = null
+var _tiempo_sangre: float = 0.0
+
 func _ready():
 	# Los grupos se asignan aquí (no se serializan de forma fiable desde el editor).
 	if jugador and not jugador.is_in_group("jugador"):
@@ -125,6 +130,7 @@ func _ready():
 	_preparar_hud_pista()
 	_preparar_pistas()
 	_actualizar_hud_objetivos()
+	_preparar_efecto_sangre()
 	_preparar_malla_enemigo()
 	_actualizar_visibilidad_hud()
 
@@ -513,13 +519,13 @@ func _al_actualizar_ayuda_objetivo(objetivo) -> void:
 		return
 
 	var es_portal: bool = objetivo == portal_salida
-	var es_senuelo: bool = bool(objetivo.get("es_senuelo"))
-	var terminado: bool = bool(objetivo.get("activado")) if es_portal else bool(objetivo.get("completado"))
+	var es_senuelo: bool = objetivo.get("es_senuelo") == true
+	var terminado: bool = (objetivo.get("activado") == true) if es_portal else (objetivo.get("completado") == true)
 	var texto: String
 	if es_portal:
 		if terminado:
 			texto = "PORTAL ACTIVO · SALIDA ABIERTA"
-		elif not bool(objetivo.get("puede_activar")):
+		elif objetivo.get("puede_activar") != true:
 			texto = "REPARA LOS 3 TERMINALES PARA ABRIR EL PORTAL"
 		else:
 			texto = "CLIC IZQUIERDO · ABRIR PORTAL"
@@ -532,7 +538,7 @@ func _al_actualizar_ayuda_objetivo(objetivo) -> void:
 		_lbl_ayuda_terminal.text = texto
 	_lbl_ayuda_terminal.visible = true
 	_fondo_ayuda_terminal.visible = true
-	_barra_terminal_hud.visible = not terminado and (not es_portal or bool(objetivo.get("puede_activar")))
+	_barra_terminal_hud.visible = not terminado and (not es_portal or objetivo.get("puede_activar") == true)
 	_barra_terminal_hud.value = clampf(float(objetivo.get("progreso")), 0.0, 100.0)
 
 func _al_actualizar_tareas(_completadas: int, _total: int) -> void:
@@ -712,6 +718,7 @@ func _al_actualizar_tiempo(segundos_restantes: float) -> void:
 	if lbl_tiempo == null:
 		return
 	var total: int = maxi(0, ceili(segundos_restantes))
+	@warning_ignore("integer_division")
 	var texto: String = "%02d:%02d" % [total / 60, total % 60]
 	if texto != _texto_tiempo_actual:
 		_texto_tiempo_actual = texto
@@ -725,6 +732,7 @@ func _al_actualizar_tiempo(segundos_restantes: float) -> void:
 # Caja musical: mantén clic derecho para cargar (barra) y suelta para lanzar.
 # Linterna: mantén clic derecho para apuntar. Reloj: un clic derecho muestra el croquis.
 func _process(delta):
+	_actualizar_sangre(delta)
 	if not jugador or juego_bloqueado_por_borrado or _eleccion_pendiente or not _ya_entro:
 		return
 	if gestor_sala == null:
@@ -995,11 +1003,9 @@ func _al_emitir_ruido_caja(_nivel: float, posicion_ruido: Vector3):
 	if enemigo.global_position.distance_to(posicion_ruido) <= caja_musical.radio_ruido:
 		enemigo.recibir_estimulo_ruido(posicion_ruido, caja_musical)
 
-func _al_reparar_terminal(nombre_nodo: String) -> void:
-	# Los señuelos tienen su propio contador y no abren el portal.
-	if nombre_nodo.begins_with("Senuelo") or nombre_nodo.begins_with("Señuelo"):
-		_al_reparar_senuelo(nombre_nodo)
-		return
+func _al_reparar_terminal(_nombre_nodo: String) -> void:
+	# Todos los módulos son iguales: cualquiera reparado cuenta.
+	# Se necesita el 80% para abrir el portal.
 	if gestor_sala and gestor_sala.has_method("completar_tarea_puzzle"):
 		gestor_sala.completar_tarea_puzzle()
 	_actualizar_hud_objetivos()
@@ -1070,10 +1076,57 @@ func _al_recibir_golpe() -> void:
 	if gestor and gestor.has_method("recibir_golpe"):
 		gestor.recibir_golpe()
 
+func _preparar_efecto_sangre() -> void:
+	var hud = get_node_or_null("HUD")
+	if hud == null:
+		return
+	_vigneta_sangre = ColorRect.new()
+	_vigneta_sangre.name = "VignetaSangre"
+	_vigneta_sangre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vigneta_sangre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_vigneta_sangre.color = Color(0.6, 0.0, 0.0, 0.0)
+	hud.add_child(_vigneta_sangre)
+
+	_particulas_sangre = CPUParticles2D.new()
+	_particulas_sangre.name = "ParticulasSangre"
+	_particulas_sangre.emitting = false
+	_particulas_sangre.one_shot = true
+	_particulas_sangre.amount = 28
+	_particulas_sangre.lifetime = 0.6
+	_particulas_sangre.explosiveness = 0.9
+	_particulas_sangre.spread = 180.0
+	_particulas_sangre.gravity = Vector2(0, 220)
+	_particulas_sangre.initial_velocity_min = 120.0
+	_particulas_sangre.initial_velocity_max = 320.0
+	_particulas_sangre.scale_amount_min = 2.0
+	_particulas_sangre.scale_amount_max = 5.0
+	_particulas_sangre.color = Color(0.75, 0.02, 0.02, 0.9)
+	_particulas_sangre.position = Vector2(576, 324)
+	hud.add_child(_particulas_sangre)
+
+func _mostrar_sangre() -> void:
+	_tiempo_sangre = 1.2
+	if _vigneta_sangre:
+		_vigneta_sangre.color = Color(0.55, 0.0, 0.0, 0.45)
+	if _particulas_sangre:
+		var vp := get_viewport().get_visible_rect().size
+		_particulas_sangre.position = vp * 0.5
+		_particulas_sangre.restart()
+		_particulas_sangre.emitting = true
+
+func _actualizar_sangre(delta: float) -> void:
+	if _tiempo_sangre <= 0.0:
+		return
+	_tiempo_sangre = maxf(0.0, _tiempo_sangre - delta)
+	if _vigneta_sangre:
+		var a := clampf(_tiempo_sangre / 1.2, 0.0, 1.0) * 0.45
+		_vigneta_sangre.color = Color(0.55, 0.0, 0.0, a)
+
 func _al_cambiar_salud(estado: int, _integridad: float) -> void:
 	# Golpeado o muerto: suena el golpe en el jugador (SANO no suena).
 	if estado >= 1 and jugador and jugador.has_method("reproducir_golpe"):
 		jugador.reproducir_golpe()
+		_mostrar_sangre()
 	if lbl_salud == null:
 		return
 	var textos: Array[String] = ["SANO", "GOLPEADO", "MUERTO"]
@@ -1103,6 +1156,13 @@ func _activar_sala(_tipo_criatura: int) -> void:
 		for senuelo in sala.find_children("Senuelo_*", "", true, false):
 			senuelo.set_process(true)
 			_terminales_activos.append(senuelo)
+	# 80% de los módulos: todos son iguales, el jugador elige cuáles reparar.
+	if gestor_sala:
+		var total_modulos := _terminales_activos.size()
+		gestor_sala.total_tareas_puzzle = maxi(1, int(ceil(float(total_modulos) * 0.8)))
+		gestor_sala.tareas_completadas = 0
+		gestor_sala.esta_puzzle_completo = false
+		gestor_sala.tarea_puzzle_actualizada.emit(gestor_sala.tareas_completadas, gestor_sala.total_tareas_puzzle)
 	_checkpoint_pos = POSICION_EXTERIOR
 	_sala_completada = false
 	_cargando_caja = false

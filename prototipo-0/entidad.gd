@@ -9,6 +9,8 @@ signal ruido_entidad_emitido(nivel: float, posicion: Vector3)
 # El Guardia avisa al mundo cuando llega al escondite donde perdió al jugador.
 signal sacar_jugador_de_escondite(escondite: Node3D)
 
+var _snd_golpe: AudioStreamPlayer3D = null
+
 @export_group("Tipo de Criatura")
 @export var es_sordo: bool = false
 @export var es_ciego: bool = false
@@ -193,6 +195,7 @@ func _physics_process(delta):
 				_mover_hacia(objetivo_posicion, velocidad_persecucion, delta)
 			if global_position.distance_to(objetivo_posicion) <= distancia_ataque + 0.3 and temporizador_ataque <= 0.0:
 				temporizador_ataque = cooldown_ataque
+				_reproducir_quejido_golpe()
 				golpe_a_jugador.emit()
 
 		Estado.HUYENDO:
@@ -326,7 +329,7 @@ func _elegir_punto_patrulla() -> void:
 	# 1) Ronda de terminales: encadena destinos cerca de los bloques del puzzle.
 	_terminales_patrulla = get_tree().get_nodes_in_group("patrulla_terminal")
 	if _ronda_por_terminales and not _terminales_patrulla.is_empty():
-		if _terminal_patrulla_objetivo == null or not is_instance_valid(_terminal_patrulla_objetivo) or bool(_terminal_patrulla_objetivo.get("completado")) or global_position.distance_to(_terminal_patrulla_objetivo.global_position) < 4.0:
+		if _terminal_patrulla_objetivo == null or not is_instance_valid(_terminal_patrulla_objetivo) or _terminal_patrulla_objetivo.get("completado") == true or global_position.distance_to(_terminal_patrulla_objetivo.global_position) < 4.0:
 			_terminal_patrulla_objetivo = _siguiente_terminal_patrulla()
 			if _terminal_patrulla_objetivo != null:
 				_terminal_destino_puntual = _punto_alrededor_de(_terminal_patrulla_objetivo.global_position)
@@ -409,7 +412,7 @@ func _siguiente_terminal_patrulla() -> Node:
 	for desplazamiento in range(cantidad):
 		var indice: int = (_indice_terminal_patrulla + desplazamiento) % cantidad
 		var terminal = _terminales_patrulla[indice]
-		if terminal == null or not is_instance_valid(terminal) or bool(terminal.get("completado")):
+		if terminal == null or not is_instance_valid(terminal) or terminal.get("completado") == true:
 			continue
 		_indice_terminal_patrulla = (indice + 1) % cantidad
 		return terminal
@@ -433,7 +436,9 @@ func _buscar_paso_hacia(destino: Vector3) -> Variant:
 				mejor_dist = dist
 				mejor = candidato
 				encontrado = true
-	return mejor if encontrado else null
+	if encontrado:
+		return mejor
+	return null
 
 func _construir_navegacion() -> void:
 	if not _nav_celdas.is_empty():
@@ -753,3 +758,41 @@ func _limitar_a_sala(punto: Vector3) -> Vector3:
 		punto.y,
 		clampf(punto.z, centro_patrulla.z - radio_patrulla_z, centro_patrulla.z + radio_patrulla_z)
 	)
+
+func _reproducir_quejido_golpe() -> void:
+	if _snd_golpe == null:
+		_snd_golpe = AudioStreamPlayer3D.new()
+		_snd_golpe.name = "SndGolpe"
+		_snd_golpe.max_distance = 20.0
+		_snd_golpe.unit_size = 4.0
+		add_child(_snd_golpe)
+	_snd_golpe.stream = _crear_quejido_golpe()
+	_snd_golpe.pitch_scale = randf_range(0.85, 1.05)
+	_snd_golpe.play()
+
+func _crear_quejido_golpe() -> AudioStreamWAV:
+	# Quejido/grito corto procedural al golpear al jugador.
+	var sample_rate := 22050
+	var dur := 0.45
+	var length := int(sample_rate * dur)
+	var data := PackedByteArray()
+	data.resize(length * 2)
+	var fase := 0.0
+	for i in range(length):
+		var t := float(i) / float(sample_rate)
+		var env := pow(1.0 - t / dur, 1.6)
+		var freq := lerpf(220.0, 90.0, t / dur) + sin(t * 38.0) * 18.0
+		fase += TAU * freq / float(sample_rate)
+		var val := sin(fase) * 0.55
+		val += sin(fase * 1.9) * 0.25
+		val += (randf() * 2.0 - 1.0) * 0.18
+		val = clampf(val * env, -1.0, 1.0)
+		var s := int(val * 32767.0)
+		data[i * 2] = s & 0xFF
+		data[i * 2 + 1] = (s >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	return wav

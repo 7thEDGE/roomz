@@ -39,7 +39,12 @@ func _process(delta: float) -> void:
 	if completado:
 		return
 	# Igual que los terminales principales: clic izquierdo mantenido.
-	if jugador_cerca and Input.is_action_pressed("reparar_terminal"):
+	# No se puede reparar mientras la cámara/visor está abierta.
+	var visor_activo := false
+	var nodo_visor = get_tree().root.find_child("CamaraVisor", true, false)
+	if nodo_visor:
+		visor_activo = nodo_visor.get("visor_activo") == true
+	if jugador_cerca and Input.is_action_pressed("reparar_terminal") and not visor_activo:
 		progreso = minf(100.0, progreso + velocidad_reparacion * delta)
 		progreso_reparacion.emit(progreso)
 		if progreso >= 100.0:

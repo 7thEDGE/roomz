@@ -8,6 +8,9 @@ signal energia_cambiada(energia_actual: float, energia_maxima: float)
 signal escaneo_actualizado(progreso: float, nivel_ruido: int, completado: bool)
 
 @export var rango_sonar: float = 20.0
+@export var retraso_apertura: float = 0.35
+
+var _tiempo_manteniendo_q: float = 0.0
 @export var estatica_normal: float = 0.15
 @export var estatica_revelando: float = 0.95
 @export var duracion_apertura: float = 0.22
@@ -231,9 +234,18 @@ func _process(delta: float) -> void:
 	# Dentro de escondites se usa la vista en tercera persona, no el visor.
 	var jugador = get_tree().get_first_node_in_group("jugador")
 	var oculto: bool = jugador != null and jugador.get("oculto") == true
-	var quiere_visor: bool = Input.is_action_pressed("alternar_camara") and not get_tree().paused
+	# No se puede abrir la cámara mientras se repara un módulo.
+	var reparando := Input.is_action_pressed("reparar_terminal") and _hay_modulo_cerca(jugador)
+	var quiere_visor: bool = Input.is_action_pressed("alternar_camara") and not get_tree().paused and not reparando
 	if quiere_visor and not energia_ilimitada and energia_actual <= 0.0:
 		quiere_visor = false
+	# Delay de apertura: hay que mantener Q un momento.
+	if quiere_visor and not visor_activo:
+		_tiempo_manteniendo_q += delta
+		if _tiempo_manteniendo_q < retraso_apertura:
+			quiere_visor = false
+	else:
+		_tiempo_manteniendo_q = 0.0
 	# Al entrar en un escondite el visor se guarda, aunque se siga manteniendo Q.
 	var debe_estar_activo: bool = quiere_visor and not oculto
 	if debe_estar_activo != visor_activo:
@@ -383,19 +395,20 @@ func procesar_deteccion(pos_jugador: Vector3, frente_jugador: Vector3, pos_enemi
 	var frente_plano: Vector3 = Vector3(frente_jugador.x, 0.0, frente_jugador.z).normalized()
 	var angulo: float = frente_plano.signed_angle_to(dir_enemigo, Vector3.UP)
 
+	# Sonar: muestra la dirección cuando la criatura está dentro del rango,
+	# aunque no esté centrada en la cámara. El escaneo sí requiere verla.
+	var intensidad_sonar: float = 0.0
+	if distancia <= rango_sonar:
+		intensidad_sonar = clampf(1.0 - (distancia / rango_sonar), 0.15, 1.0)
+	sonar_actualizado.emit(angulo, intensidad_sonar)
+
 	if not visible:
 		# Sin visión real: ruido medio fijo y estática normal, aunque haya porcentaje guardado.
 		nivel_estatica = estatica_normal
-		sonar_actualizado.emit(0.0, 0.0)
 		entidad_revelada_cambiada.emit(false, nivel_estatica)
 	else:
-		# El sonar sigue siendo de corto alcance, pero el escaneo no.
-		var intensidad_sonar: float = 0.0
-		if distancia <= rango_sonar:
-			intensidad_sonar = clampf(1.0 - (distancia / rango_sonar), 0.0, 1.0)
 		# Solo al mirar a la criatura la estática depende del porcentaje.
 		nivel_estatica = lerpf(0.45, estatica_revelando, maxf(intensidad_sonar, progreso_escaneo / 100.0))
-		sonar_actualizado.emit(angulo, intensidad_sonar)
 		entidad_revelada_cambiada.emit(true, nivel_estatica)
 
 	# Avisa en el mismo frame: nivel -1 = medio cuando no se ve; 1/2/3 al verla.
@@ -438,6 +451,14 @@ func _actualizar_luz_infrarroja(activo: bool) -> void:
 					_luz_infrarroja = omni
 	if _luz_infrarroja:
 		_luz_infrarroja.visible = activo
+
+func _hay_modulo_cerca(jugador: Node) -> bool:
+	if jugador == null:
+		return false
+	for nodo in get_tree().get_nodes_in_group("terminal_datos"):
+		if nodo != null and is_instance_valid(nodo) and nodo.get("jugador_cerca") == true and nodo.get("completado") != true:
+			return true
+	return false
 
 func reiniciar() -> void:
 	energia_actual = energia_maxima
