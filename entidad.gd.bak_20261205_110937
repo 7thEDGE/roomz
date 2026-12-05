@@ -603,10 +603,12 @@ func actualizar_datos_jugador(pos_jugador: Vector3, velocidad_jugador: float):
 	if estado_actual == Estado.PERSIGUIENDO:
 		objetivo_posicion = pos_jugador
 
-	# Sordo: si el jugador está muy cerca, igual lo detecta/ataca (visión/contacto cercano).
-	if es_sordo and estado_actual != Estado.PERSIGUIENDO:
+	# Ciego: si el jugador está muy cerca, lo detecta por sonido/contacto y ataca.
+	# (Sordo también se beneficia de detección cercana.)
+	if (es_ciego or es_sordo) and estado_actual != Estado.PERSIGUIENDO:
 		var d_cerca := global_position.distance_to(pos_jugador)
-		if d_cerca <= 2.2:
+		var rango_cerca := 2.8 if es_ciego else 2.2
+		if d_cerca <= rango_cerca:
 			caja_objetivo = null
 			_cancelar_registro_escondite()
 			objetivo_posicion = pos_jugador

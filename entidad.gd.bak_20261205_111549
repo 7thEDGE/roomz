@@ -603,6 +603,16 @@ func actualizar_datos_jugador(pos_jugador: Vector3, velocidad_jugador: float):
 	if estado_actual == Estado.PERSIGUIENDO:
 		objetivo_posicion = pos_jugador
 
+	# Ciego: si choca/está muy cerca, detecta por contacto y ataca.
+	if es_ciego and estado_actual != Estado.PERSIGUIENDO and estado_actual != Estado.ATURDIDA:
+		var d_cerca := global_position.distance_to(pos_jugador)
+		if d_cerca <= 1.8:
+			caja_objetivo = null
+			_cancelar_registro_escondite()
+			objetivo_posicion = pos_jugador
+			jugador_visto = true
+			estado_actual = Estado.PERSIGUIENDO
+
 	if sensor:
 		var frente: Vector3 = -global_transform.basis.z
 		sensor.evaluar_entorno(global_position + Vector3.UP * 2.0, frente, pos_jugador + Vector3.UP * 1.2, velocidad_jugador)

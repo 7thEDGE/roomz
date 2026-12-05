@@ -3,11 +3,11 @@
 # ambiente: no afecta a las criaturas, al ruido ni a la mecánica del puzzle.
 extends Node
 
-@export var intervalo_min: float = 26.0
-@export var intervalo_max: float = 52.0
-@export var duracion_min: float = 2.0
-@export var duracion_max: float = 4.5
-@export var max_luces_por_fallo: int = 3
+@export var intervalo_min: float = 40.0
+@export var intervalo_max: float = 75.0
+@export var duracion_min: float = 1.5
+@export var duracion_max: float = 3.0
+@export var max_luces_por_fallo: int = 2
 
 var _luces: Array[Light3D] = []
 var _energias: Dictionary = {}

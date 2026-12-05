@@ -366,8 +366,8 @@ func entrar_escondite(pos_destino: Vector3, _ocultar_cuerpo: bool, mirar_a: Vect
 	# Cámara en tercera persona: detrás y arriba, mirando al jugador.
 	if camara:
 		# Muy cerca del hombro, sin perder de vista el casillero.
-		_tween_escondite.tween_property(camara, "position", Vector3(0, 0.85, 1.25), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		_tween_escondite.tween_property(camara, "rotation_degrees", Vector3(-8, 0, 0), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_tween_escondite.tween_property(camara, "position", Vector3(0, 0.9, 0.95), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_tween_escondite.tween_property(camara, "rotation_degrees", Vector3(-6, 0, 0), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_tween_escondite.tween_property(cabeza, "rotation:x", 0.0, 0.1)
 	_tween_escondite.tween_property(cabeza, "rotation:y", 0.0, 0.1)
 	_tween_escondite.tween_property(cabeza, "position:y", ALTURA_PIE, 0.1)
@@ -479,10 +479,10 @@ func configurar_luz_nocturna(activa: bool) -> void:
 		# Luz personal tenue y cálida: permite orientarse sin iluminar como una lámpara.
 		# Sigue sin atraer a la criatura: nunca pasa por recibir_estimulo_luz().
 		_luz_propia.light_color = Color(1.0, 0.93, 0.82, 1)
-		_luz_propia.light_energy = 1.2
-		_luz_propia.light_indirect_energy = 0.6
-		_luz_propia.omni_range = 14.0
-		_luz_propia.omni_attenuation = 1.5
+		_luz_propia.light_energy = 1.5
+		_luz_propia.light_indirect_energy = 0.7
+		_luz_propia.omni_range = 18.0
+		_luz_propia.omni_attenuation = 1.4
 
 func _crear_golpe() -> AudioStreamWAV:
 	# Golpe seco generado por código: un tono bajo que cae y un poco de ruido.

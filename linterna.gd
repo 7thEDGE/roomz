@@ -136,6 +136,9 @@ func evaluar_iluminacion_criatura(criatura: Node3D):
 
 	if angulo_deg <= angulo_cara_deg * 0.5 and tiempo_cooldown_restante <= 0.0:
 		_tiempo_apuntando_ojos = minf(tiempo_para_cegar, _tiempo_apuntando_ojos + get_process_delta_time())
+		# Mientras se está cegando, la entidad se vuelve más lenta.
+		if criatura.has_method("aplicar_ralentizacion"):
+			criatura.aplicar_ralentizacion(0.2, 0.35)
 		if criatura.has_method("recibir_molestia_luz"):
 			criatura.recibir_molestia_luz(true)
 		if _tiempo_apuntando_ojos >= tiempo_para_cegar:

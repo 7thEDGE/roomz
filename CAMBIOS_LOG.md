@@ -92,3 +92,31 @@ Fecha de este log: 2026-12-05 (sesión de trabajo en Codex/OpenCode)
 - Se quitó papel/luz flotante de instrucciones (solo texto en pared).
 - Se normalizó layout HUD con anclajes (ruido/salud/tiempo/fondo superior/barra caja) y se reactivó setup de reflejos/ReflectionProbe de forma segura.
 - Backups creados: mundo_principal.gd.bak_20261205_104523, mundo_principal.gd.bak_20261205_104554, CAMBIOS_LOG.md.bak_20261205_104710.
+
+## 2026-12-05 11:44:46 - Parte 6 (menu/opciones)
+- Restaurado/reconstruido modo_grafico.gd (estaba dañado previamente): FPS limites (30-240 + sin limite), VSync, mostrar FPS, sombras/reflejos, AA, resolucion, modo ventana. Backup rotado (max 3).
+- Validado MenuInicio y MundoPrincipal con Godot 4.7.2 headless sin errores de parse.
+
+
+## 2026-12-05 11:46:19 - Parte 7 (limite luces ambiente)
+- ventos_ambiente.gd: relajado fallo electrico (menos luces a la vez, menos frecuente, mas corto) para que no quede tan oscuro. Backup rotado.
+
+
+## 2026-12-05 11:47:44 - Parte 8 (lobby texto objeto)
+- mundo_principal.gd: ocultar texto 'TOMA UN OBJETO' al elegir objeto y volver a mostrarlo al reintentar desde lobby (si no se eligio). Backup rotado.
+
+
+## 2026-12-05 11:54:55 - Partes 9-26 (barrido automatico)
+- entidad.gd: ciego golpea por contacto usando posicion real del jugador (mas fiable). Backup rotado.
+- mundo_principal.gd: puerta no cierra encima del jugador; cruceta oculta en pausa; reset de mesa objetos al reintentar en lobby. Backups rotados.
+- Verificados: fusible/evento ronda/pista criatura, guardado auto, ESCAPA MM:SS, osciloscopio, casilleros extra, linterna ralentiza, caja musical rango por tipo, sordo vision-only, ciego contacto.
+- Validado MenuInicio y MundoPrincipal headless sin errores.
+
+
+## 2026-12-05 12:05:41 - UI/mejoras gameplay
+- HUD objetivos movidos arriba-izquierda; incluye estado de fusible.
+- Sonar mas grande y mas arriba.
+- Spawn de entidad alejado del lobby (posiciones profundas de sala).
+- Casilleros extra mejorados (colision/mesh). Puerta muestra mensaje si falta elegir objeto. Hint de escondite cercano. Guardado/carga ampliado (objeto/evento/fusible).
+- Validado headless sin errores.
+

@@ -62,6 +62,8 @@ var _tiempo_registro_restante: float = 0.0
 var en_casillero: bool = false
 var temporizador_ataque: float = 0.0
 var tiempo_stun_restante: float = 0.0
+var tiempo_ralentizado_restante: float = 0.0
+var factor_ralentizacion: float = 1.0
 var gravedad: float = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 var nivel_ruido_jugador: int = 0
 # Detecta si la criatura se queda empujando una pared y elige otro destino.
@@ -162,9 +164,16 @@ func configurar_tipo(tipo: int) -> void:
 	_tiempo_escape = 0.0
 	_direccion_escape = Vector3.FORWARD
 
+func aplicar_ralentizacion(duracion: float, factor: float = 0.35) -> void:
+	tiempo_ralentizado_restante = maxf(tiempo_ralentizado_restante, duracion)
+	factor_ralentizacion = minf(factor_ralentizacion, factor)
+
 func _physics_process(delta):
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
+	tiempo_ralentizado_restante = maxf(0.0, tiempo_ralentizado_restante - delta)
+	if tiempo_ralentizado_restante <= 0.0:
+		factor_ralentizacion = 1.0
 
 	if temporizador_ataque > 0.0:
 		temporizador_ataque = maxf(0.0, temporizador_ataque - delta)
@@ -189,7 +198,7 @@ func _physics_process(delta):
 			_mover_hacia(punto_patrulla, velocidad_patrulla, delta)
 
 		Estado.INVESTIGANDO:
-			_mover_hacia(objetivo_posicion, velocidad_patrulla, delta)
+			_mover_hacia(objetivo_posicion, velocidad_patrulla * factor_ralentizacion, delta)
 
 			# El Guardia recorre el escondite donde te vio entrar: si llega,
 			# te saca del casillero en vez de quedarse mirando la puerta.
@@ -208,7 +217,7 @@ func _physics_process(delta):
 			if caja_objetivo != null and is_instance_valid(caja_objetivo):
 				if global_position.distance_to(caja_objetivo.global_position) <= distancia_ataque + 0.9:
 					# Daña la caja sin quedarse quieta: rodea el objetivo mientras golpea.
-					_rodear_objetivo(caja_objetivo.global_position, velocidad_patrulla * 0.45)
+					_rodear_objetivo(caja_objetivo.global_position, velocidad_patrulla * 0.45 * factor_ralentizacion)
 					if caja_objetivo.has_method("recibir_dano_criatura"):
 						caja_objetivo.recibir_dano_criatura(dano_a_caja_por_seg * delta)
 					return
@@ -220,18 +229,23 @@ func _physics_process(delta):
 
 		Estado.PERSIGUIENDO:
 			caja_objetivo = null
-			if global_position.distance_to(objetivo_posicion) <= distancia_ataque:
+			var pos_ataque := objetivo_posicion
+			if es_ciego:
+				# El ciego golpea por contacto real con el jugador.
+				pos_ataque = posicion_jugador
+				objetivo_posicion = posicion_jugador
+			if global_position.distance_to(pos_ataque) <= distancia_ataque:
 				# Al alcance sigue rodeando al jugador en vez de plantarse.
-				_rodear_objetivo(objetivo_posicion, velocidad_patrulla * 0.5)
+				_rodear_objetivo(pos_ataque, velocidad_patrulla * 0.5 * factor_ralentizacion)
 			else:
-				_mover_hacia(objetivo_posicion, velocidad_persecucion, delta)
-			if global_position.distance_to(objetivo_posicion) <= distancia_ataque + 0.3 and temporizador_ataque <= 0.0:
+				_mover_hacia(pos_ataque, velocidad_persecucion * factor_ralentizacion, delta)
+			if global_position.distance_to(pos_ataque) <= distancia_ataque + 0.3 and temporizador_ataque <= 0.0:
 				temporizador_ataque = cooldown_ataque
 				_reproducir_quejido_golpe()
 				golpe_a_jugador.emit()
 
 		Estado.HUYENDO:
-			_mover_hacia(objetivo_posicion, velocidad_huida, delta)
+			_mover_hacia(objetivo_posicion, velocidad_huida * factor_ralentizacion, delta)
 			if global_position.distance_to(objetivo_posicion) < 1.5:
 				estado_actual = Estado.PATRULLA
 
@@ -603,12 +617,10 @@ func actualizar_datos_jugador(pos_jugador: Vector3, velocidad_jugador: float):
 	if estado_actual == Estado.PERSIGUIENDO:
 		objetivo_posicion = pos_jugador
 
-	# Ciego: si el jugador está muy cerca, lo detecta por sonido/contacto y ataca.
-	# (Sordo también se beneficia de detección cercana.)
-	if (es_ciego or es_sordo) and estado_actual != Estado.PERSIGUIENDO:
+	# Ciego: si choca/está muy cerca, detecta por contacto y ataca.
+	if es_ciego and estado_actual != Estado.PERSIGUIENDO and estado_actual != Estado.ATURDIDA:
 		var d_cerca := global_position.distance_to(pos_jugador)
-		var rango_cerca := 2.8 if es_ciego else 2.2
-		if d_cerca <= rango_cerca:
+		if d_cerca <= 1.8:
 			caja_objetivo = null
 			_cancelar_registro_escondite()
 			objetivo_posicion = pos_jugador

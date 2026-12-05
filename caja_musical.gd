@@ -11,7 +11,7 @@ signal carga_cambiada(cargada: bool)
 
 @export var fuerza_lanzamiento: float = 11.0
 @export var impulso_arriba: float = 3.5
-@export var radio_ruido: float = 45.0
+@export var radio_ruido: float = 90.0
 @export var carga_maxima: float = 3.0
 @export var duracion_sonido_minima: float = 2.0
 @export var duracion_sonido_maxima: float = 10.0
