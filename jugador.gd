@@ -40,6 +40,9 @@ var _luz_propia: OmniLight3D = null
 var _luz_nocturna_activa: bool = true
 # Con la cámara-visor desplegada el paso es caminar (sin correr).
 var _visor_activo: bool = false
+# Head bob / sacudida de cabeza
+var _bob_t: float = 0.0
+var _bob_activo: bool = false
 
 func _ready():
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -128,6 +131,29 @@ func _physics_process(delta):
 		velocity.z = move_toward(velocity.z, 0.0, velocidad_actual)
 
 	move_and_slide()
+	_actualizar_head_bob(delta, input_dir != Vector2.ZERO, velocidad_actual)
+
+func _actualizar_head_bob(delta: float, moviendose: bool, velocidad_actual: float) -> void:
+	if camara == null or oculto:
+		return
+	# Si hay un tween de escondite/camara, no pelear con la animacion.
+	if _tween_escondite and _tween_escondite.is_running():
+		return
+	var objetivo := _cam_pos_normal
+	if moviendose and is_on_floor():
+		var velocidad_factor: float = clampf(velocidad_actual / VEL_CORRER, 0.4, 1.2)
+		var corriendo: bool = velocidad_actual >= (VEL_CORRER - 0.1)
+		var mult: float = 1.8 if corriendo else 1.0
+		_bob_t += delta * (5.5 + velocidad_factor * 4.5) * (1.25 if corriendo else 1.0)
+		var bob_y := sin(_bob_t * 2.0) * 0.035 * velocidad_factor * mult
+		var bob_x := cos(_bob_t) * 0.02 * velocidad_factor * mult
+		var bob_roll := sin(_bob_t) * 0.015 * velocidad_factor * mult
+		objetivo = _cam_pos_normal + Vector3(bob_x, bob_y, 0.0)
+		camara.rotation = _cam_rot_normal + Vector3(0.0, 0.0, bob_roll)
+	else:
+		_bob_t = lerpf(_bob_t, 0.0, delta * 4.0)
+		camara.rotation = camara.rotation.lerp(_cam_rot_normal, delta * 8.0)
+	camara.position = camara.position.lerp(objetivo, delta * 8.0)
 
 func entrar_escondite(pos_destino: Vector3, _ocultar_cuerpo: bool, mirar_a: Vector3) -> void:
 	if oculto or _tween_escondite and _tween_escondite.is_running():

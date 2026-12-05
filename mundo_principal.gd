@@ -36,8 +36,12 @@ var _luz_escondite: OmniLight3D = null
 var _opciones_entrada: Array = []
 var _eleccion_pendiente: bool = false
 var _puerta_abierta: bool = false
+var _puerta_bloqueada: bool = false
 var _ya_entro: bool = false
 var _tween_puerta: Tween = null
+# Selección de objeto en mesa (estilo Phasmophobia).
+var _objeto_elegido_mesa: bool = false
+var _mesa_items: Array = []
 
 # Episodios / puntos de control
 var _checkpoint_pos: Vector3 = POSICION_EXTERIOR
@@ -48,6 +52,20 @@ var _barra_linterna: ProgressBar = null
 var _lbl_linterna: Label = null
 var _fondo_linterna: ColorRect = null
 var _icono_linterna: TextureRect = null
+# HUD objeto equipado (esquina inferior izquierda)
+var _fondo_objeto: ColorRect = null
+var _icono_objeto: TextureRect = null
+var _barra_objeto: ProgressBar = null
+var _lbl_tecla_objeto: Label = null
+var _icono_obj_caja: Texture2D = null
+var _icono_obj_linterna: Texture2D = null
+var _icono_obj_reloj: Texture2D = null
+# Cruceta central
+var _cruceta: Control = null
+# Animacion linterna
+var _linterna_pos_base: Vector3 = Vector3.ZERO
+var _linterna_rot_base: Vector3 = Vector3.ZERO
+var _linterna_lista_base: bool = false
 var _lbl_pendientes: Label = null
 var _fondo_pendientes: ColorRect = null
 var _lbl_ayuda_terminal: Label = null
@@ -127,6 +145,8 @@ func _ready():
 	_conectar(linterna, "cooldown_linterna_cambiado", self, "_al_cambiar_cooldown_linterna")
 
 	_preparar_barra_caja()
+	_preparar_hud_objeto()
+	_preparar_cruceta()
 	_preparar_hud_pista()
 	_preparar_pistas()
 	_actualizar_hud_objetivos()
@@ -153,8 +173,6 @@ func _preparar_barra_caja() -> void:
 	_barra_caja.min_value = 0.0
 	_barra_caja.max_value = 100.0
 	_barra_caja.value = 0.0
-	_barra_caja.position = Vector2(16, 94)
-	_barra_caja.size = Vector2(220, 8)
 	_barra_caja.visible = false
 	hud.add_child(_barra_caja)
 
@@ -275,6 +293,170 @@ func _anclar_abajo_centro(control: Control, ancho: float, alto: float, margen: f
 	control.offset_top = -(margen + alto)
 	control.offset_right = ancho * 0.5
 	control.offset_bottom = -margen
+
+
+func _preparar_hud_objeto() -> void:
+	var hud = get_node_or_null("HUD")
+	if hud == null:
+		return
+	_icono_obj_caja = _crear_icono_objeto_caja()
+	_icono_obj_linterna = _crear_icono_objeto_linterna()
+	_icono_obj_reloj = _crear_icono_objeto_reloj()
+
+	# Estilo tipo Dead by Daylight: objeto en la parte inferior derecha.
+	_fondo_objeto = ColorRect.new()
+	_fondo_objeto.name = "FondoObjeto"
+	_fondo_objeto.color = Color(0.02, 0.03, 0.03, 0.18)
+	_fondo_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_fondo_objeto, -190.0, -132.0, -24.0, -18.0)
+	hud.add_child(_fondo_objeto)
+
+	_icono_objeto = TextureRect.new()
+	_icono_objeto.name = "IconoObjeto"
+	_icono_objeto.texture = _icono_obj_caja
+	_icono_objeto.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_icono_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_icono_objeto, -150.0, -118.0, -86.0, -54.0)
+	hud.add_child(_icono_objeto)
+
+	_lbl_tecla_objeto = Label.new()
+	_lbl_tecla_objeto.name = "LblTeclaObjeto"
+	_lbl_tecla_objeto.text = "RMB"
+	_lbl_tecla_objeto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_tecla_objeto.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_tecla_objeto.add_theme_font_size_override("font_size", 11)
+	_lbl_tecla_objeto.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95, 1))
+	_lbl_tecla_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_lbl_tecla_objeto, -82.0, -96.0, -34.0, -72.0)
+	hud.add_child(_lbl_tecla_objeto)
+
+	_barra_objeto = ProgressBar.new()
+	_barra_objeto.name = "BarraObjeto"
+	_barra_objeto.min_value = 0.0
+	_barra_objeto.max_value = 100.0
+	_barra_objeto.value = 0.0
+	_barra_objeto.show_percentage = false
+	_barra_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_anclar_abajo_derecha(_barra_objeto, -176.0, -44.0, -38.0, -32.0)
+	hud.add_child(_barra_objeto)
+
+	# La etiqueta de texto del objeto queda como pista contextual pequeña.
+	if lbl_objeto:
+		lbl_objeto.anchor_left = 1.0
+		lbl_objeto.anchor_top = 1.0
+		lbl_objeto.anchor_right = 1.0
+		lbl_objeto.anchor_bottom = 1.0
+		lbl_objeto.offset_left = -360.0
+		lbl_objeto.offset_top = -164.0
+		lbl_objeto.offset_right = -24.0
+		lbl_objeto.offset_bottom = -138.0
+		lbl_objeto.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lbl_objeto.add_theme_font_size_override("font_size", 12)
+
+func _crear_icono_objeto_caja() -> Texture2D:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	# Caja
+	for x in range(10, 38):
+		for y in range(18, 40):
+			var borde := (x == 10 or x == 37 or y == 18 or y == 39)
+			img.set_pixel(x, y, Color(0.85, 0.86, 0.88, 1.0) if borde else Color(0.55, 0.56, 0.58, 0.25))
+	# Manivela
+	for x in range(22, 26):
+		for y in range(10, 18):
+			img.set_pixel(x, y, Color(0.9, 0.9, 0.92, 1.0))
+	for x in range(26, 34):
+		for y in range(10, 13):
+			img.set_pixel(x, y, Color(0.9, 0.9, 0.92, 1.0))
+	return ImageTexture.create_from_image(img)
+
+func _crear_icono_objeto_linterna() -> Texture2D:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	# Cuerpo
+	for x in range(10, 34):
+		for y in range(20, 30):
+			img.set_pixel(x, y, Color(0.78, 0.8, 0.84, 1.0))
+	# Cabeza
+	for x in range(30, 40):
+		for y in range(17, 33):
+			var borde := (x == 30 or x == 39 or y == 17 or y == 32)
+			img.set_pixel(x, y, Color(0.9, 0.9, 0.92, 1.0) if borde else Color(0.45, 0.46, 0.5, 0.35))
+	# Haz
+	for x in range(40, 46):
+		var y0 := 20 + (x - 40)
+		var y1 := 28 - (x - 40)
+		for y in range(y0, y1 + 1):
+			img.set_pixel(x, y, Color(1.0, 0.95, 0.7, 0.9))
+	return ImageTexture.create_from_image(img)
+
+func _crear_icono_objeto_reloj() -> Texture2D:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var centro := Vector2(24, 24)
+	for x in range(8, 41):
+		for y in range(8, 41):
+			var d := Vector2(x, y).distance_to(centro)
+			if d <= 15.0 and d >= 13.0:
+				img.set_pixel(x, y, Color(0.88, 0.9, 0.94, 1.0))
+			elif d < 13.0:
+				img.set_pixel(x, y, Color(0.35, 0.38, 0.42, 0.18))
+	# Manecillas
+	for y in range(14, 25):
+		img.set_pixel(24, y, Color(0.92, 0.93, 0.95, 1.0))
+	for x in range(24, 33):
+		img.set_pixel(x, 24, Color(0.92, 0.93, 0.95, 1.0))
+	return ImageTexture.create_from_image(img)
+func _preparar_cruceta() -> void:
+	var hud = get_node_or_null("HUD")
+	if hud == null:
+		return
+	_cruceta = Control.new()
+	_cruceta.name = "Cruceta"
+	_cruceta.anchor_left = 0.5
+	_cruceta.anchor_top = 0.5
+	_cruceta.anchor_right = 0.5
+	_cruceta.anchor_bottom = 0.5
+	_cruceta.offset_left = -10.0
+	_cruceta.offset_top = -10.0
+	_cruceta.offset_right = 10.0
+	_cruceta.offset_bottom = 10.0
+	_cruceta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_cruceta)
+
+	var h := ColorRect.new()
+	h.color = Color(1, 1, 1, 0.75)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.position = Vector2(2, 9)
+	h.size = Vector2(16, 2)
+	_cruceta.add_child(h)
+	var v := ColorRect.new()
+	v.color = Color(1, 1, 1, 0.75)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.position = Vector2(9, 2)
+	v.size = Vector2(2, 16)
+	_cruceta.add_child(v)
+
+func _actualizar_cruceta() -> void:
+	if _cruceta == null:
+		return
+	var camara_activa: bool = visor != null and bool(visor.visor_activo)
+	_cruceta.visible = _ya_entro and not camara_activa and not (jugador != null and jugador.oculto) and not juego_bloqueado_por_borrado and not _eleccion_pendiente
+	# En lobby antes de entrar también puede verse para apuntar a objetos.
+	if not _ya_entro and not camara_activa and not juego_bloqueado_por_borrado and not _eleccion_pendiente:
+		_cruceta.visible = true
+
+func _agregar_mueble_lobby(padre: Node3D, pos: Vector3, tam: Vector3, color: Color) -> void:
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = tam
+	m.mesh = bm
+	m.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.8
+	m.material_override = mat
+	padre.add_child(m)
 
 func _crear_icono_linterna() -> ImageTexture:
 	# Icono dibujado por código: sin archivos externos.
@@ -561,18 +743,15 @@ func _actualizar_hud_objetivos() -> void:
 		_lbl_pendientes.text = texto
 
 func _al_cambiar_cooldown_linterna(en_cooldown: bool, tiempo_restante: float) -> void:
+	# La recarga/cooldown se muestra en el bloque del objeto (abajo izquierda).
 	if _barra_linterna == null or _lbl_linterna == null:
+		_actualizar_hud_objeto()
 		return
-	var mostrar: bool = en_cooldown and _ya_entro
 	for nodo in [_fondo_linterna, _lbl_linterna, _barra_linterna, _icono_linterna]:
 		if nodo:
-			nodo.visible = mostrar
-	if not mostrar:
-		_barra_linterna.value = 0.0
-		return
-	var total: float = maxf(linterna.duracion_cooldown if linterna else 30.0, 0.01)
-	_barra_linterna.value = clampf((1.0 - tiempo_restante / total) * 100.0, 0.0, 100.0)
-	_lbl_linterna.text = "RECARGA %0.1fs" % tiempo_restante
+			nodo.visible = false
+	_barra_linterna.value = 0.0
+	_actualizar_hud_objeto()
 
 func _preparar_malla_enemigo() -> void:
 	if enemigo == null:
@@ -734,6 +913,8 @@ func _al_actualizar_tiempo(segundos_restantes: float) -> void:
 # Linterna: mantén clic derecho para apuntar. Reloj: un clic derecho muestra el croquis.
 func _process(delta):
 	_actualizar_sangre(delta)
+	_actualizar_hud_objeto()
+	_actualizar_cruceta()
 	if not jugador or juego_bloqueado_por_borrado or _eleccion_pendiente or not _ya_entro:
 		return
 	if gestor_sala == null:
@@ -752,11 +933,23 @@ func _process(delta):
 	# La visión nocturna la gestiona CamaraVisor al encenderse/apagarse.
 	if modelo_linterna:
 		modelo_linterna.visible = (tipo == 1 and not con_camara and not jugador.oculto)
+		if not _linterna_lista_base:
+			_linterna_pos_base = modelo_linterna.position
+			_linterna_rot_base = modelo_linterna.rotation
+			_linterna_lista_base = true
 	if linterna:
 		if con_camara or jugador.oculto:
 			linterna.apuntar(false)
 		elif tipo == 1:
 			linterna.apuntar(Input.is_action_pressed("accion_principal"))
+	# Animacion subir/bajar linterna al usarla.
+	if modelo_linterna and _linterna_lista_base:
+		var apuntando: bool = (tipo == 1 and not con_camara and jugador != null and not bool(jugador.oculto) and Input.is_action_pressed("accion_principal"))
+		var pos_obj: Vector3 = _linterna_pos_base if apuntando else (_linterna_pos_base + Vector3(0.05, -0.28, 0.08))
+		var rot_obj: Vector3 = _linterna_rot_base if apuntando else (_linterna_rot_base + Vector3(deg_to_rad(28.0), deg_to_rad(-8.0), deg_to_rad(6.0)))
+		var vel_lerp: float = 10.0 * delta
+		modelo_linterna.position = modelo_linterna.position.lerp(pos_obj, clampf(vel_lerp, 0.0, 1.0))
+		modelo_linterna.rotation = modelo_linterna.rotation.lerp(rot_obj, clampf(vel_lerp, 0.0, 1.0))
 
 	if jugador.oculto:
 		# Dentro del escondite no se usan objetos ni el visor; solo se mira alrededor.
@@ -776,7 +969,7 @@ func _process(delta):
 			caja_musical.apuntar(delta)
 			_cargando_caja = true
 			if _barra_caja:
-				_barra_caja.visible = true
+				_barra_caja.visible = false
 				_barra_caja.value = caja_musical.porcentaje_carga
 		elif _cargando_caja:
 			_cargando_caja = false
@@ -927,24 +1120,99 @@ func _apagar_luz_escondite() -> void:
 		_luz_escondite.visible = false
 	_luz_escondite = null
 
+func _actualizar_hud_objeto() -> void:
+	if _icono_objeto == null or _barra_objeto == null or _lbl_tecla_objeto == null:
+		return
+	if not _ya_entro or gestor_sala == null:
+		for n in [_fondo_objeto, _icono_objeto, _barra_objeto, _lbl_tecla_objeto]:
+			if n:
+				n.visible = false
+		return
+	for n in [_fondo_objeto, _icono_objeto, _barra_objeto, _lbl_tecla_objeto]:
+		if n:
+			n.visible = true
+
+	var tipo: int = int(gestor_sala.objeto_actual)
+	var icono: Texture2D = _icono_obj_caja
+	var tecla := "RMB"
+	var mostrar_barra := true
+	var valor_barra := 0.0
+	var color_barra := Color(0.92, 0.94, 0.96, 1.0) # blanco normal
+	var agotado := false
+
+	if tipo == 0:
+		icono = _icono_obj_caja
+		tecla = "RMB"
+		# Barra de carga de la caja musical (se llena mientras mantienes).
+		var pct := 0.0
+		if caja_musical and is_instance_valid(caja_musical):
+			pct = clampf(float(caja_musical.porcentaje_carga), 0.0, 100.0)
+			# Si la caja esta lanzada en el suelo (sin cargar), mostrar vacia.
+			if caja_musical.has_method("puede_recoger") and caja_musical.puede_recoger():
+				pct = 0.0
+				agotado = true
+				tecla = "E/RMB"
+		valor_barra = pct
+		mostrar_barra = true
+		color_barra = Color(0.92, 0.94, 0.96, 1.0)
+	elif tipo == 1:
+		icono = _icono_obj_linterna
+		tecla = "RMB"
+		# Linterna: barra muestra disponibilidad/cooldown de cegado.
+		var cd := 0.0
+		var total := 30.0
+		if linterna and is_instance_valid(linterna):
+			cd = maxf(float(linterna.tiempo_cooldown_restante), 0.0)
+			total = maxf(float(linterna.duracion_cooldown), 0.01)
+		if cd > 0.0:
+			valor_barra = clampf((1.0 - cd / total) * 100.0, 0.0, 100.0)
+			color_barra = Color(1.0, 0.35, 0.35, 1.0) # rojo: bloqueo temporal/recarga
+			agotado = false
+		else:
+			valor_barra = 100.0
+			color_barra = Color(0.92, 0.94, 0.96, 1.0)
+		mostrar_barra = true
+	else:
+		icono = _icono_obj_reloj
+		tecla = "RMB"
+		# Reloj: uso instantaneo, sin barra visible.
+		mostrar_barra = false
+		valor_barra = 0.0
+		agotado = false
+
+	_icono_objeto.texture = icono
+	_icono_objeto.modulate = Color(0.45, 0.45, 0.45, 0.55) if agotado else Color(1, 1, 1, 1)
+	_lbl_tecla_objeto.text = tecla
+	_lbl_tecla_objeto.modulate = Color(0.6, 0.6, 0.6, 0.7) if agotado else Color(1, 1, 1, 1)
+	_barra_objeto.visible = mostrar_barra
+	_barra_objeto.value = valor_barra
+	# Color de relleno de la barra.
+	var fill := _barra_objeto.get_theme_stylebox("fill").duplicate() if _barra_objeto.get_theme_stylebox("fill") else StyleBoxFlat.new()
+	if fill is StyleBoxFlat:
+		(fill as StyleBoxFlat).bg_color = color_barra
+		_barra_objeto.add_theme_stylebox_override("fill", fill)
+	var bg := _barra_objeto.get_theme_stylebox("background").duplicate() if _barra_objeto.get_theme_stylebox("background") else StyleBoxFlat.new()
+	if bg is StyleBoxFlat:
+		(bg as StyleBoxFlat).bg_color = Color(0.12, 0.13, 0.14, 0.8)
+		_barra_objeto.add_theme_stylebox_override("background", bg)
+
 func _actualizar_texto_objeto() -> void:
+	_actualizar_hud_objeto()
 	if lbl_objeto == null or gestor_sala == null:
 		return
-	# HUD mínimo: una línea para el objeto y otra solo cuando hay algo cerca.
-	var nombres: Array[String] = ["CAJA MUSICAL", "LINTERNA", "RELOJ"]
-	var acciones: Array[String] = ["clic der.: cargar / soltar", "clic der.: apuntar", "clic der.: croquis"]
+		# Pista contextual pequeña (el objeto equipado se muestra en el bloque inferior izquierdo).
+	var texto: String = ""
 	var i: int = clampi(int(gestor_sala.objeto_actual), 0, 2)
-	var texto: String = "%s · %s" % [nombres[i], acciones[i]]
 	if jugador and jugador.oculto:
-		texto += "\nEspacio: salir"
+		texto = "Espacio: salir"
 	else:
 		if i == 0 and caja_musical and is_instance_valid(caja_musical):
 			if caja_musical.has_method("puede_recoger") and caja_musical.puede_recoger() and caja_musical.jugador_cerca:
-				texto += "\nE / clic der.: recoger"
+				texto = "E / clic der.: recoger"
 			elif caja_musical.has_method("puede_reparar") and caja_musical.puede_reparar() and caja_musical.jugador_cerca:
-				texto += "\nE: reparar caja"
+				texto = "E: reparar caja"
 		if _hay_escondite_cerca():
-			texto += "\nEspacio: esconderse"
+			texto += ("\n" if texto != "" else "") + "Espacio: esconderse"
 	if texto != _texto_objeto_actual:
 		_texto_objeto_actual = texto
 		lbl_objeto.text = texto
@@ -1182,6 +1450,9 @@ func _activar_sala(_tipo_criatura: int) -> void:
 	_ya_entro = false
 	_eleccion_pendiente = false
 	_puerta_abierta = false
+	_puerta_bloqueada = false
+	_objeto_elegido_mesa = false
+	_limpiar_mesa_objetos()
 	_actualizar_visibilidad_hud()
 	if jugador:
 		jugador.oculto = false
@@ -1215,36 +1486,241 @@ func _activar_sala(_tipo_criatura: int) -> void:
 
 # ---------- Entrada a la sala ----------
 func _abrir_selector() -> void:
-	if _opciones_entrada.is_empty():
-		return
-	_eleccion_pendiente = true
-	if jugador:
-		jugador.set_physics_process(false)
-		jugador.set_process_unhandled_input(false)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if selector and selector.has_method("mostrar_opciones"):
-		selector.mostrar_opciones(_opciones_entrada)
+	# Ya no se usa selector UI: la elección es en la mesa del lobby.
+	_preparar_mesa_objetos()
 
-func _al_elegir_objeto_entrada(tipo_objeto: int) -> void:
-	if not _eleccion_pendiente:
-		return
-	_eleccion_pendiente = false
+func _limpiar_mesa_objetos() -> void:
+	for item in _mesa_items:
+		var nodo = item.get("nodo")
+		if nodo and is_instance_valid(nodo):
+			nodo.get_parent().remove_child(nodo)
+			nodo.queue_free()
+	_mesa_items.clear()
+	var sala = _sala_actual()
+	if sala:
+		var vieja = sala.get_node_or_null("MesaObjetos")
+		if vieja:
+			vieja.queue_free()
 
+func _preparar_mesa_objetos() -> void:
+	# Crea una mesa simple y 3 objetos elegibles en el lobby.
+	# Siempre a un lado del lobby, pegada a pared y lejos de la puerta.
+	if not _mesa_items.is_empty():
+		return
+	var sala = _sala_actual()
+	if sala == null:
+		return
+	var mesa := Node3D.new()
+	mesa.name = "MesaObjetos"
+	mesa.position = Vector3(-4.1, 0, 22.6)
+	sala.add_child(mesa)
+
+	# Tablero de mesa
+	var tablero := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(3.2, 0.12, 1.1)
+	tablero.mesh = box
+	tablero.position = Vector3(0, 0.95, 0)
+	var mat_mesa := StandardMaterial3D.new()
+	mat_mesa.albedo_color = Color(0.36, 0.23, 0.13, 1)
+	tablero.material_override = mat_mesa
+	mesa.add_child(tablero)
+	# Patas
+	for p in [Vector3(-1.45,0.45,-0.45), Vector3(1.45,0.45,-0.45), Vector3(-1.45,0.45,0.45), Vector3(1.45,0.45,0.45)]:
+		var pata := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.12, 0.9, 0.12)
+		pata.mesh = pm
+		pata.position = p
+		pata.material_override = mat_mesa
+		mesa.add_child(pata)
+
+	# Muebles simples alrededor (decoracion, no estorban puerta)
+	_agregar_mueble_lobby(mesa, Vector3(-1.15, 0.45, -1.2), Vector3(0.7, 0.9, 0.7), Color(0.28, 0.2, 0.14, 1))
+	_agregar_mueble_lobby(mesa, Vector3(1.95, 0.35, 0.1), Vector3(0.9, 0.7, 0.9), Color(0.22, 0.22, 0.24, 1))
+	_agregar_mueble_lobby(mesa, Vector3(2.0, 0.85, 0.1), Vector3(0.7, 0.18, 0.7), Color(0.30, 0.22, 0.15, 1))
+
+	# Lampara de lobby (unica luz principal del lobby)
+	var lampara := Node3D.new()
+	lampara.name = "LamparaLobby"
+	lampara.position = Vector3(1.2, 0.0, -0.4)
+	mesa.add_child(lampara)
+	var base_l := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.12
+	bm.bottom_radius = 0.18
+	bm.height = 1.2
+	base_l.mesh = bm
+	base_l.position = Vector3(0, 0.6, 0)
+	var mat_l := StandardMaterial3D.new()
+	mat_l.albedo_color = Color(0.25, 0.25, 0.27, 1)
+	mat_l.metallic = 0.6
+	mat_l.roughness = 0.35
+	base_l.material_override = mat_l
+	lampara.add_child(base_l)
+	var pantalla := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.18
+	sm.bottom_radius = 0.34
+	sm.height = 0.34
+	pantalla.mesh = sm
+	pantalla.position = Vector3(0, 1.32, 0)
+	var mat_p := StandardMaterial3D.new()
+	mat_p.albedo_color = Color(0.95, 0.9, 0.75, 1)
+	mat_p.emission_enabled = true
+	mat_p.emission = Color(1.0, 0.88, 0.62, 1)
+	mat_p.emission_energy_multiplier = 0.4
+	pantalla.material_override = mat_p
+	lampara.add_child(pantalla)
+	var luz := OmniLight3D.new()
+	luz.name = "LuzMesaLobby"
+	luz.position = Vector3(0, 1.55, 0)
+	luz.light_color = Color(1.0, 0.86, 0.62, 1)
+	luz.light_energy = 1.1
+	luz.light_indirect_energy = 0.2
+	luz.omni_range = 7.5
+	luz.omni_attenuation = 1.6
+	luz.shadow_enabled = true
+	lampara.add_child(luz)
+
+	var nombres := ["Caja musical", "Linterna", "Reloj"]
+	var offsets := [ -0.9, 0.0, 0.9 ]
+	for i in range(mini(3, _opciones_entrada.size())):
+		var tipo: int = int(_opciones_entrada[i])
+		var item := Node3D.new()
+		item.name = "ObjetoMesa_%d" % i
+		item.position = Vector3(offsets[i], 1.18, 0)
+		mesa.add_child(item)
+
+		var mesh := MeshInstance3D.new()
+		mesh.name = "Mesh"
+		mesh.mesh = _mesh_para_objeto(tipo)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = _color_para_objeto(tipo)
+		mat.emission_enabled = true
+		mat.emission = _color_para_objeto(tipo)
+		mat.emission_energy_multiplier = 0.2
+		mesh.material_override = mat
+		item.add_child(mesh)
+
+		var label := Label3D.new()
+		label.name = "Label"
+		label.text = "%s\n[E] Elegir" % nombres[tipo]
+		label.font_size = 28
+		label.position = Vector3(0, 0.45, 0)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate = Color(0.95, 0.95, 0.9, 1)
+		item.add_child(label)
+
+		_mesa_items.append({"tipo": tipo, "nodo": item, "label": label, "mesh": mesh})
+
+func _mesh_para_objeto(tipo: int) -> Mesh:
+	match tipo:
+		0:
+			var m := BoxMesh.new()
+			m.size = Vector3(0.38, 0.24, 0.28)
+			return m
+		1:
+			var m := CylinderMesh.new()
+			m.top_radius = 0.06
+			m.bottom_radius = 0.08
+			m.height = 0.42
+			return m
+		_:
+			var m := CylinderMesh.new()
+			m.top_radius = 0.14
+			m.bottom_radius = 0.14
+			m.height = 0.05
+			return m
+
+func _color_para_objeto(tipo: int) -> Color:
+	match tipo:
+		0:
+			return Color(0.75, 0.45, 0.2, 1)
+		1:
+			return Color(0.9, 0.9, 0.7, 1)
+		_:
+			return Color(0.7, 0.8, 0.95, 1)
+
+func _actualizar_mesa_objetos(_delta: float) -> void:
+	if _objeto_elegido_mesa or _mesa_items.is_empty() or jugador == null:
+		return
+	var pos_j: Vector3 = jugador.global_position
+	var cam := get_viewport().get_camera_3d()
+	var cercano: Dictionary = {}
+	var mejor_score := 9999.0
+	for item in _mesa_items:
+		var nodo = item.get("nodo")
+		if nodo == null or not is_instance_valid(nodo):
+			continue
+		var d: float = pos_j.distance_to(nodo.global_position)
+		var label = item.get("label")
+		if label:
+			label.visible = d < 3.2
+		if cam == null or d > 4.0:
+			continue
+		# "Cruceta encima": detecta el objeto mas cercano al centro de la pantalla.
+		var origen := cam.global_position
+		var dir := -cam.global_transform.basis.z
+		var to_item: Vector3 = nodo.global_position - origen
+		var along := to_item.dot(dir)
+		if along <= 0.1:
+			continue
+		var closest: Vector3 = origen + dir * along
+		var dist_ray: float = closest.distance_to(nodo.global_position)
+		if dist_ray < 0.35 and along < 4.5:
+			var score := dist_ray + along * 0.02
+			if score < mejor_score:
+				mejor_score = score
+				cercano = item
+	# resaltar objeto apuntado por la cruceta
+	for item in _mesa_items:
+		var mesh = item.get("mesh")
+		if mesh and mesh.material_override:
+			var base: Color = _color_para_objeto(int(item.get("tipo", 0)))
+			var sel: bool = (item == cercano)
+			mesh.material_override.emission_energy_multiplier = 2.2 if sel else 0.2
+			mesh.material_override.albedo_color = base.lightened(0.35) if sel else base
+		var label = item.get("label")
+		if label and item == cercano:
+			label.modulate = Color(1.0, 1.0, 0.85, 1.0)
+		elif label:
+			label.modulate = Color(0.95, 0.95, 0.9, 1.0)
+	if cercano.is_empty():
+		return
+	if Input.is_action_just_pressed("interactuar"):
+		_elegir_objeto_mesa(int(cercano.get("tipo", 0)))
+
+func _elegir_objeto_mesa(tipo_objeto: int) -> void:
+	if _objeto_elegido_mesa:
+		return
+	_objeto_elegido_mesa = true
 	var indice: int = _opciones_entrada.find(tipo_objeto)
 	if gestor_sala and indice >= 0:
 		gestor_sala.elegir_objeto_inicio_sala(indice)
-
-	if selector and selector.has_method("ocultar"):
-		selector.ocultar()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if jugador:
-		jugador.set_physics_process(true)
-		jugador.set_process_unhandled_input(true)
-
+	# Ocultar/no intercambiables: se dejan visibles pero sin interacción.
+	for item in _mesa_items:
+		var label = item.get("label")
+		var t := int(item.get("tipo", -1))
+		if label:
+			label.text = "Elegido" if t == tipo_objeto else "Bloqueado"
+		var mesh = item.get("mesh")
+		if mesh and mesh.material_override and t != tipo_objeto:
+			mesh.material_override.emission_energy_multiplier = 0.0
+			mesh.material_override.albedo_color = Color(0.25, 0.25, 0.25, 1)
 	_sincronizar_objeto()
-	_animar_puerta(true)
+	_mostrar_mensaje_puerta("Objeto elegido. Acércate a la puerta y pulsa E.")
 
-# Solo el objeto elegido está activo: los demás no responden ni se ven.
+func _mostrar_mensaje_puerta(texto: String) -> void:
+	_mensaje_pista = texto
+	_tiempo_mensaje_pista = 3.0
+	_actualizar_hud_pista(0.0)
+
+func _al_elegir_objeto_entrada(tipo_objeto: int) -> void:
+	# Compatibilidad: si algo llama al selector viejo, redirige.
+	_elegir_objeto_mesa(tipo_objeto)
+
+# Solo el objeto elegido est� activo: los dem�s no responden ni se ven.
 func _sincronizar_objeto() -> void:
 	if gestor_sala == null:
 		return
@@ -1261,12 +1737,38 @@ func _sincronizar_objeto() -> void:
 		if tipo != 1:
 			linterna.apuntar(false)
 	if caja_musical:
-		# reiniciar también apaga la música si la caja estaba sonando.
+		# reiniciar tambi�n apaga la m�sica si la caja estaba sonando.
 		caja_musical.reiniciar()
 		caja_musical.set_process(tipo == 0)
 		if tipo != 0:
 			caja_musical.visible = false
 	_actualizar_texto_objeto()
+
+func _actualizar_puerta(delta: float) -> void:
+	var sala = _sala_actual()
+	if sala == null or jugador == null:
+		return
+	var puerta = sala.get_node_or_null("Puerta")
+	if puerta == null:
+		return
+	# Abrir con E (solo si ya eligió objeto y la puerta no está bloqueada).
+	if not _ya_entro and not _puerta_bloqueada and _objeto_elegido_mesa and not _puerta_abierta:
+		var dist: float = jugador.global_position.distance_to(puerta.global_position + Vector3(1.5, 0, 0))
+		if dist < 2.2:
+			_mostrar_mensaje_puerta("Pulsa E para abrir la puerta")
+			if Input.is_action_just_pressed("interactuar"):
+				_animar_puerta(true)
+	# Al pasar por la puerta y salir del pasillo corto, se cierra y se bloquea.
+	# (z mas bajo = ya esta bien adentro de la sala, lejos de la hoja)
+	if _puerta_abierta and not _ya_entro and jugador.global_position.z < 7.2:
+		_ya_entro = true
+		if visor:
+			visor.puede_escanear = true
+		_actualizar_visibilidad_hud()
+		if caja_musical and gestor_sala and int(gestor_sala.objeto_actual) == 0:
+			caja_musical.visible = true
+		_animar_puerta(false)
+		_puerta_bloqueada = true
 
 func _animar_puerta(abrir: bool) -> void:
 	var sala = _sala_actual()
@@ -1277,9 +1779,11 @@ func _animar_puerta(abrir: bool) -> void:
 		return
 	if _tween_puerta and _tween_puerta.is_running():
 		_tween_puerta.kill()
-	var altura_destino: float = -1.6 if abrir else 1.5
+	# Bisagra: rota en Y. Abre hacia afuera del lobby (hacia la sala), no hacia adentro.
+	var rot_destino := 90.0 if abrir else 0.0
+	var dur := 0.8 if abrir else 0.95
 	_tween_puerta = create_tween()
-	_tween_puerta.tween_property(puerta, "position:y", altura_destino, 0.7)
+	_tween_puerta.tween_property(puerta, "rotation_degrees:y", rot_destino, dur)
 	_tween_puerta.set_trans(Tween.TRANS_CUBIC)
 	_tween_puerta.set_ease(Tween.EASE_IN_OUT)
 	_puerta_abierta = abrir
@@ -1384,21 +1888,11 @@ func _physics_process(delta):
 
 	var pos_jug = jugador.global_position
 
-	# La puerta abierta indica que ya se eligió: evita reabrir el selector.
-	if not _ya_entro and not _eleccion_pendiente and not _puerta_abierta:
-		if absf(pos_jug.x) <= 3.6 and pos_jug.z >= 13.0 and pos_jug.z <= 16.0:
-			_abrir_selector()
-
-	# Cierra la puerta detrás del jugador cuando ya está dentro de la sala.
-	if _puerta_abierta and not _ya_entro and pos_jug.z < 10.5:
-		_ya_entro = true
-		if visor:
-			visor.puede_escanear = true
-		_actualizar_visibilidad_hud()
-		_animar_puerta(false)
-
-	if _eleccion_pendiente:
-		return
+	# Preparar mesa de objetos en lobby y permitir elegir con E.
+	if not _objeto_elegido_mesa and not _opciones_entrada.is_empty():
+		_preparar_mesa_objetos()
+	_actualizar_mesa_objetos(delta)
+	_actualizar_puerta(delta)
 
 	# Solo cuenta lo que se mueve por el suelo: caer no debe sonar como correr.
 	var vel_jug: float = Vector2(jugador.velocity.x, jugador.velocity.z).length()

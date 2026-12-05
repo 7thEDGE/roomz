@@ -160,37 +160,29 @@ sun_angle_max = 6.0
 sky_material = SubResource("ProceduralSkyMaterial_realista")
 
 [sub_resource type="Environment" id="Environment_realista"]
-background_mode = 2
-sky = SubResource("Sky_realista")
-ambient_light_source = 3
-ambient_light_color = Color(0.28, 0.34, 0.45, 1)
-ambient_light_sky_contribution = 0.85
-ambient_light_energy = 1.05
-reflected_light_source = 2
+background_mode = 1
+background_color = Color(0.02, 0.02, 0.03, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.08, 0.09, 0.11, 1)
+ambient_light_energy = 0.12
+reflected_light_source = 0
 tonemap_mode = 2
-tonemap_exposure = 1.45
-tonemap_white = 6.0
-ssao_enabled = true
-ssao_radius = 1.2
-ssil_enabled = true
-ssil_radius = 2.0
-glow_enabled = true
-glow_intensity = 0.35
-glow_strength = 0.85
-glow_bloom = 0.08
+tonemap_exposure = 0.95
+tonemap_white = 5.0
+ssao_enabled = false
+ssil_enabled = false
+sdfgi_enabled = false
+glow_enabled = false
 fog_enabled = true
-fog_light_color = Color(0.16, 0.19, 0.24, 1)
-fog_light_energy = 0.6
-fog_density = 0.012
-fog_sky_affect = 0.4
-volumetric_fog_density = 0.018
-volumetric_fog_albedo = Color(0.45, 0.5, 0.58, 1)
-volumetric_fog_emission_energy = 0.0
-volumetric_fog_anisotropy = 0.6
-volumetric_fog_length = 45.0
+fog_light_color = Color(0.05, 0.06, 0.08, 1)
+fog_light_energy = 0.2
+fog_density = 0.015
+fog_sky_affect = 0.0
+volumetric_fog_enabled = false
 adjustment_enabled = true
-adjustment_contrast = 1.05
-adjustment_saturation = 0.9
+adjustment_brightness = 0.92
+adjustment_contrast = 1.08
+adjustment_saturation = 0.75
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_yprsv"]
 size = Vector3(64, 0.2, 66)
@@ -283,22 +275,22 @@ albedo_color = Color(0.13, 0.14, 0.17, 1)
 size = Vector3(12, 0.2, 14)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_hil1t"]
-size = Vector3(0.3, 3, 14)
+size = Vector3(0.3, 4.5, 14)
 
 [sub_resource type="BoxMesh" id="BoxMesh_onwcx"]
-size = Vector3(0.3, 3, 14)
+size = Vector3(0.3, 4.5, 14)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_4rsol"]
-size = Vector3(0.3, 3, 14)
+size = Vector3(0.3, 4.5, 14)
 
 [sub_resource type="BoxMesh" id="BoxMesh_h872s"]
-size = Vector3(0.3, 3, 14)
+size = Vector3(0.3, 4.5, 14)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_r3bel"]
-size = Vector3(12.4, 3, 0.3)
+size = Vector3(12.4, 4.5, 0.3)
 
 [sub_resource type="BoxMesh" id="BoxMesh_gs61u"]
-size = Vector3(12.4, 3, 0.3)
+size = Vector3(12.4, 4.5, 0.3)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_j0j4g"]
 albedo_color = Color(0.2, 0.9, 0.9, 1)
@@ -883,21 +875,23 @@ horizontal_alignment = 1
 
 [node name="LuzLobbyA" type="OmniLight3D" parent="." unique_id=418273651]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 2.7, 18)
+visible = false
 light_color = Color(1, 0.89, 0.72, 1)
-light_energy = 2.2
-light_indirect_energy = 1.2
-shadow_enabled = true
-omni_range = 12.0
-omni_attenuation = 1.4
+light_energy = 0.0
+light_indirect_energy = 0.0
+shadow_enabled = false
+omni_range = 0.0
+omni_attenuation = 1.0
 
 [node name="LuzLobbyB" type="OmniLight3D" parent="." unique_id=734918205]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 2.7, 22)
+visible = false
 light_color = Color(1, 0.89, 0.72, 1)
-light_energy = 2.2
-light_indirect_energy = 1.2
-shadow_enabled = true
-omni_range = 12.0
-omni_attenuation = 1.4
+light_energy = 0.0
+light_indirect_energy = 0.0
+shadow_enabled = false
+omni_range = 0.0
+omni_attenuation = 1.0
 
 [node name="Sala_0" type="Node3D" parent="." unique_id=50107485]
 script = ExtResource("22_texturas")
@@ -909,7 +903,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, -21)
 shape = SubResource("BoxShape3D_yprsv")
 
 [node name="@MeshInstance3D@29860" type="MeshInstance3D" parent="Sala_0/Suelo" unique_id=2039138539]
-material_override = SubResource("StandardMaterial3D_lduaj")
+material_override = SubResource("StandardMaterial3D_h4s2k")
 mesh = SubResource("BoxMesh_81am5")
 
 [node name="Pared_0" type="StaticBody3D" parent="Sala_0" unique_id=967633021]
@@ -1039,37 +1033,37 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 18)
 shape = SubResource("BoxShape3D_w80m7")
 
 [node name="@MeshInstance3D@29886" type="MeshInstance3D" parent="Sala_0/SueloExterior" unique_id=1713126373]
-material_override = SubResource("StandardMaterial3D_h4s2k")
+material_override = SubResource("StandardMaterial3D_lduaj")
 mesh = SubResource("BoxMesh_vsr0m")
 
 [node name="MuroExterior_0" type="StaticBody3D" parent="Sala_0" unique_id=1386289510]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 1.5, 18)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 2.25, 18)
 
 [node name="@CollisionShape3D@29887" type="CollisionShape3D" parent="Sala_0/MuroExterior_0" unique_id=553530144]
 shape = SubResource("BoxShape3D_hil1t")
 
 [node name="@MeshInstance3D@29888" type="MeshInstance3D" parent="Sala_0/MuroExterior_0" unique_id=1512415658]
-material_override = SubResource("StandardMaterial3D_h4s2k")
+material_override = SubResource("StandardMaterial3D_lduaj")
 mesh = SubResource("BoxMesh_onwcx")
 
 [node name="MuroExterior_1" type="StaticBody3D" parent="Sala_0" unique_id=71609791]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 1.5, 18)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 2.25, 18)
 
 [node name="@CollisionShape3D@29889" type="CollisionShape3D" parent="Sala_0/MuroExterior_1" unique_id=2140694601]
 shape = SubResource("BoxShape3D_4rsol")
 
 [node name="@MeshInstance3D@29890" type="MeshInstance3D" parent="Sala_0/MuroExterior_1" unique_id=304075104]
-material_override = SubResource("StandardMaterial3D_h4s2k")
+material_override = SubResource("StandardMaterial3D_lduaj")
 mesh = SubResource("BoxMesh_h872s")
 
 [node name="MuroExterior_2" type="StaticBody3D" parent="Sala_0" unique_id=1617749161]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 24.9)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 24.9)
 
 [node name="@CollisionShape3D@29891" type="CollisionShape3D" parent="Sala_0/MuroExterior_2" unique_id=607617924]
 shape = SubResource("BoxShape3D_r3bel")
 
 [node name="@MeshInstance3D@29892" type="MeshInstance3D" parent="Sala_0/MuroExterior_2" unique_id=363676189]
-material_override = SubResource("StandardMaterial3D_h4s2k")
+material_override = SubResource("StandardMaterial3D_lduaj")
 mesh = SubResource("BoxMesh_gs61u")
 
 [node name="Terminal_1" type="StaticBody3D" parent="Sala_0" unique_id=1897720178]
@@ -1161,13 +1155,17 @@ script = ExtResource("17_portal")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
 shape = SubResource("BoxShape3D_portal")
 
-[node name="Puerta" type="StaticBody3D" parent="Sala_0" unique_id=956115208]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 12)
+[node name="Puerta" type="Node3D" parent="Sala_0" unique_id=956115208]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0, 12)
 
-[node name="@CollisionShape3D@29893" type="CollisionShape3D" parent="Sala_0/Puerta" unique_id=188544163]
+[node name="Cuerpo" type="StaticBody3D" parent="Sala_0/Puerta" unique_id=956115209]
+
+[node name="Col" type="CollisionShape3D" parent="Sala_0/Puerta/Cuerpo" unique_id=188544163]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.5, 0)
 shape = SubResource("BoxShape3D_rdb2p")
 
-[node name="@MeshInstance3D@29894" type="MeshInstance3D" parent="Sala_0/Puerta" unique_id=1317094194]
+[node name="Mesh" type="MeshInstance3D" parent="Sala_0/Puerta/Cuerpo" unique_id=1317094194]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.5, 0)
 material_override = SubResource("StandardMaterial3D_qo7h2")
 mesh = SubResource("BoxMesh_hfpwe")
 
@@ -1188,11 +1186,12 @@ mesh = SubResource("SphereMesh_s4prx")
 
 [node name="Luz" type="OmniLight3D" parent="Sala_0/Bombillo_Entrada" unique_id=2057416853]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.6500006)
+visible = false
 light_color = Color(1, 0.76, 0.48, 1)
-light_energy = 1.4
-shadow_enabled = true
-omni_range = 9.0
-omni_attenuation = 1.5
+light_energy = 0.0
+shadow_enabled = false
+omni_range = 0.0
+omni_attenuation = 1.0
 
 [node name="Bombillo_Izquierdo" type="Node3D" parent="Sala_0" unique_id=1309109576]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.55, 2.6, -12)
@@ -1275,17 +1274,17 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, -21)
 shape = SubResource("BoxShape3D_js1k3")
 
 [node name="Mesh" type="MeshInstance3D" parent="Sala_0/Techo" unique_id=1760364841]
-material_override = SubResource("StandardMaterial3D_e6n06")
+material_override = SubResource("StandardMaterial3D_lduaj")
 mesh = SubResource("BoxMesh_4n276")
 
 [node name="TechoExterior" type="StaticBody3D" parent="Sala_0" unique_id=603656390]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.1, 18)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.6, 18)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Sala_0/TechoExterior" unique_id=1678663447]
 shape = SubResource("BoxShape3D_1ae51")
 
 [node name="Mesh" type="MeshInstance3D" parent="Sala_0/TechoExterior" unique_id=1893284564]
-material_override = SubResource("StandardMaterial3D_6lhg5")
+material_override = SubResource("StandardMaterial3D_lduaj")
 mesh = SubResource("BoxMesh_q8xuk")
 
 [node name="Casillero_1" type="StaticBody3D" parent="Sala_0" unique_id=356012864]
@@ -1294,6 +1293,7 @@ metadata/tipo_escondite = "casillero"
 
 [node name="Cuerpo" type="MeshInstance3D" parent="Sala_0/Casillero_1" unique_id=867084642]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+
 mesh = SubResource("BoxMesh_casillero")
 
 [node name="PuertaVis" type="MeshInstance3D" parent="Sala_0/Casillero_1" unique_id=1913806806]
@@ -1326,6 +1326,7 @@ metadata/tipo_escondite = "casillero"
 
 [node name="Cuerpo" type="MeshInstance3D" parent="Sala_0/Casillero_3" unique_id=1473401709]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+
 mesh = SubResource("BoxMesh_casillero")
 
 [node name="PuertaVis" type="MeshInstance3D" parent="Sala_0/Casillero_3" unique_id=1543923993]
