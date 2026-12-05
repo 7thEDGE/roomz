@@ -25,7 +25,7 @@ extends Node3D
 @onready var marca_salida = get_node_or_null("CamaraVisor/Overlay/Sonar/MarcaSalida")
 var _mallas_enemigo: Array[MeshInstance3D] = []
 
-const POSICION_EXTERIOR: Vector3 = Vector3(0, 1, 23)
+const POSICION_EXTERIOR: Vector3 = Vector3(0, 1, 17)
 
 # Al cruzar el portal se vuelve aquí; desde el menú se puede jugar otra sala.
 @export var escena_menu_inicio: String = "res://escenas/MenuInicio.tscn"
@@ -65,12 +65,19 @@ var _modelo_reloj: Node3D = null
 var _croquis_panel: Control = null
 var _croquis_visible: bool = false
 var _croquis_mostrar_salida_casilleros: bool = false
+var _animando_muerte: bool = false
 # Cruceta central
 var _cruceta: Control = null
 # Animacion linterna
 var _linterna_pos_base: Vector3 = Vector3.ZERO
 var _linterna_rot_base: Vector3 = Vector3.ZERO
 var _linterna_lista_base: bool = false
+var _modelo_caja_mano: Node3D = null
+var _caja_mano_pos_base: Vector3 = Vector3.ZERO
+var _caja_mano_rot_base: Vector3 = Vector3.ZERO
+var _caja_mano_lista_base: bool = false
+var _manivela_mano: Node3D = null
+var _tapa_mano: Node3D = null
 var _lbl_pendientes: Label = null
 var _fondo_pendientes: ColorRect = null
 var _lbl_ayuda_terminal: Label = null
@@ -1206,6 +1213,9 @@ func _process(delta):
 		modelo_linterna.position = modelo_linterna.position.lerp(pos_obj, clampf(vel_lerp, 0.0, 1.0))
 		modelo_linterna.rotation = modelo_linterna.rotation.lerp(rot_obj, clampf(vel_lerp, 0.0, 1.0))
 
+	# Caja musical en mano: mismo modelo que la lanzable, con manivela animada.
+	_actualizar_caja_mano(delta, tipo, con_camara)
+
 	if jugador.oculto:
 		# Dentro del escondite no se usan objetos ni el visor; solo se mira alrededor.
 		if _cargando_caja and caja_musical:
@@ -1342,7 +1352,7 @@ func _al_sacar_jugador_de_escondite(escondite: Node3D) -> void:
 	if linterna:
 		_al_cambiar_cooldown_linterna(linterna.tiempo_cooldown_restante > 0.0, linterna.tiempo_cooldown_restante)
 
-	# Guarda te saca a la fuerza y te empuja hacia la pared más cercana (golpe).
+	# Animación del Guardia: te agarra y te lanza contra la pared más cercana.
 	if jugador:
 		var p: Vector3 = jugador.global_position
 		var candidatos: Array[Vector3] = [
@@ -1359,19 +1369,73 @@ func _al_sacar_jugador_de_escondite(escondite: Node3D) -> void:
 				mejor_d = d
 				mejor = c + (p - c).normalized() * 1.2
 		mejor.y = p.y
-		jugador.global_position = mejor
 
-	# cuenta como golpe
+		# Punto de agarre: justo delante del guardia.
+		var hacia_guardia := Vector3.ZERO
+		if enemigo and is_instance_valid(enemigo):
+			hacia_guardia = enemigo.global_position - p
+			hacia_guardia.y = 0.0
+		if hacia_guardia.length() < 0.1:
+			hacia_guardia = Vector3.FORWARD
+		hacia_guardia = hacia_guardia.normalized()
+		var punto_agarre: Vector3 = (enemigo.global_position - hacia_guardia * 1.1) if enemigo else p
+		punto_agarre.y = p.y
+
+		# El jugador no se mueve solo durante el agarre.
+		jugador.set_physics_process(false)
+
+		# Animación del guardia: se lanza, agarra con ambos brazos y lanza.
+		if enemigo and is_instance_valid(enemigo):
+			var pos_guardia: Vector3 = enemigo.global_position
+			var lunge: Vector3 = _mantener_dentro_sala(pos_guardia - hacia_guardia * 0.6, 2.0)
+			lunge.y = pos_guardia.y
+			var twg := create_tween()
+			twg.tween_property(enemigo, "global_position", lunge, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			for nombre_brazo in ["FormaEnemigo/BrazoIzq", "FormaEnemigo/BrazoDer"]:
+				var brazo := enemigo.get_node_or_null(nombre_brazo) as Node3D
+				if brazo:
+					var rot0: Vector3 = brazo.rotation
+					var twb := create_tween()
+					twb.tween_property(brazo, "rotation:x", rot0.x - 1.6, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+					twb.tween_property(brazo, "rotation:x", rot0.x + 0.5, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+					twb.tween_property(brazo, "rotation:x", rot0.x, 0.25)
+
+		# Jalón hacia el guardia y lanzamiento.
+		var tw := create_tween()
+		tw.tween_property(jugador, "global_position", punto_agarre, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(func():
+			if jugador == null or not is_instance_valid(jugador):
+				return
+			jugador.set_physics_process(true)
+			var dir_lanzar: Vector3 = mejor - jugador.global_position
+			dir_lanzar.y = 0.0
+			dir_lanzar = dir_lanzar.normalized() if dir_lanzar.length() > 0.1 else hacia_guardia
+			jugador.velocity = dir_lanzar * 15.0 + Vector3.UP * 5.5
+			# El golpe cuenta al estrellarse contra la pared.
+			_esperar_impacto_pared(mejor)
+		)
+
+	_actualizar_texto_objeto()
+
+func _esperar_impacto_pared(objetivo: Vector3) -> void:
+	var t := 0.0
+	while t < 2.0:
+		await get_tree().physics_frame
+		if jugador == null or not is_instance_valid(jugador):
+			return
+		t += get_physics_process_delta_time()
+		if jugador.global_position.distance_to(objetivo) < 1.8:
+			break
+		if jugador.is_on_wall() or jugador.get_slide_collision_count() > 0:
+			break
+	# Golpe al estrellarse.
+	if jugador and is_instance_valid(jugador):
+		jugador.recibir_impacto_golpe(objetivo)
 	if gestor and gestor.has_method("recibir_golpe"):
 		gestor.recibir_golpe()
-
-	# tras golpe, entidad queda stuneada 5s (sin quedar ciega)
-	if enemigo and enemigo.has_method("aplicar_stun"):
+	# Tras el impacto, el guardia queda aturdido 5s.
+	if enemigo and is_instance_valid(enemigo) and enemigo.has_method("aplicar_stun"):
 		enemigo.aplicar_stun(5.0)
-
-	if enemigo and enemigo.has_method("forzar_persecucion") and jugador:
-		enemigo.forzar_persecucion(jugador.global_position)
-	_actualizar_texto_objeto()
 
 # Se enciende solo mientras estás escondido. Es una luz muda: nadie la recibe
 # como estímulo, así que esconderte delata tan poco como antes.
@@ -1582,27 +1646,11 @@ func _al_reparar_senuelo(nombre_nodo: String) -> void:
 	_actualizar_hud_pista(0.0)
 
 func _actualizar_pista_criatura() -> void:
-	var sala = _sala_actual()
-	if sala == null:
-		return
-	if _lbl_pista_criatura == null or not is_instance_valid(_lbl_pista_criatura):
-		_lbl_pista_criatura = Label3D.new()
-		_lbl_pista_criatura.name = "PistaCriatura"
-		_lbl_pista_criatura.position = Vector3(-4.8, 1.2, 23.5)
-		_lbl_pista_criatura.rotation_degrees = Vector3(0, 90, 0)
-		_lbl_pista_criatura.font_size = 28
-		_lbl_pista_criatura.modulate = Color(0.7, 0.15, 0.15, 0.9)
-		_lbl_pista_criatura.outline_modulate = Color(0,0,0,1)
-		sala.add_child(_lbl_pista_criatura)
-	var tipo := int(gestor_sala.criatura_actual) if gestor_sala else -1
-	var txt := "PISTA: escucha... observa..."
-	match tipo:
-		0: txt = "PISTA: EL GUARDIA REVISA ESCONDITES\nNo te quedes mucho."
-		1: txt = "PISTA: EL TIMIDO HUYE DEL RUIDO\nLa caja musical lo asusta."
-		2: txt = "PISTA: EL CIEGO CAZA POR SONIDO\nCamina despacio."
-		3: txt = "PISTA: EL SORDO NO OYE\nTe detecta por la vista."
-		4: txt = "PISTA: EL ESPECTRO SE DESFASE\nNo confíes en dónde lo viste."
-	_lbl_pista_criatura.text = txt
+	# Pista de criatura en pared desactivada (pedido del usuario).
+	if _lbl_pista_criatura and is_instance_valid(_lbl_pista_criatura):
+		_lbl_pista_criatura.visible = false
+		_lbl_pista_criatura.text = ""
+	return
 
 func _limpiar_fusible() -> void:
 	if _nodo_fusible and is_instance_valid(_nodo_fusible):
@@ -1616,7 +1664,7 @@ func _spawn_fusible() -> void:
 		return
 	var n := Node3D.new()
 	n.name = "FusibleEvento"
-	n.position = Vector3(randf_range(-20,20), 0.5, randf_range(-55,-10))
+	n.position = _mantener_dentro_sala(Vector3(randf_range(-20,20), 0.5, randf_range(-55,-10)), 2.0)
 	sala.add_child(n)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new(); bm.size = Vector3(0.2,0.1,0.35)
@@ -1799,11 +1847,8 @@ func _al_cambiar_salud(estado: int, _integridad: float) -> void:
 		if jugador:
 			jugador.set_physics_process(false)
 			jugador.set_process_unhandled_input(false)
-		# dejar que el flujo de game over/muerte se active una vez
-		if gestor_sala and gestor_sala.has_method("forzar_game_over"):
-			gestor_sala.forzar_game_over("El personaje ha muerto. La simulación se ha detenido.")
-		else:
-			call_deferred("_al_activar_game_over_por_muerte")
+		# Animación de muerte: la cámara cae y la criatura se marcha.
+		_iniciar_animacion_muerte()
 	if lbl_salud == null:
 		return
 	var textos: Array[String] = ["SANO", "GOLPEADO", "MUERTO"]
@@ -1817,6 +1862,30 @@ func _al_cambiar_salud(estado: int, _integridad: float) -> void:
 func _sala_actual() -> Node:
 	return get_node_or_null("Sala_0")
 
+func _mantener_dentro_sala(pos: Vector3, margen: float = 1.2) -> Vector3:
+	# Límites seguros (sala + lobby). Si algo queda fuera/pegado a pared, se mete hacia adentro.
+	var min_x := -39.0 + margen
+	var max_x := 39.0 - margen
+	var min_z := -73.0 + margen
+	var max_z := 24.0 - margen
+	pos.x = clampf(pos.x, min_x, max_x)
+	pos.z = clampf(pos.z, min_z, max_z)
+	return pos
+
+func _corregir_objetos_fuera_de_sala() -> void:
+	var sala = _sala_actual()
+	if sala == null:
+		return
+	# Solo props generados por código. NUNCA mover muros/estructura de la escena
+	# (antes esto empujaba Pared_4 encima de la Salida).
+	for nombre in ["MesaObjetos", "FusibleEvento", "CasilleroExtra1", "CasilleroExtra2"]:
+		var n := sala.get_node_or_null(nombre)
+		if n is Node3D:
+			var p: Vector3 = (n as Node3D).global_position
+			var p2 := _mantener_dentro_sala(p, 2.0)
+			if p2.distance_to(p) > 0.01:
+				(n as Node3D).global_position = p2
+
 func _asegurar_casilleros_extra() -> void:
 	var sala = _sala_actual()
 	if sala == null:
@@ -1828,7 +1897,7 @@ func _asegurar_casilleros_extra() -> void:
 	for pos in posiciones:
 		var n := Node3D.new()
 		n.name = "CasilleroExtra%d" % idx
-		n.position = pos
+		n.position = _mantener_dentro_sala(pos, 1.5)
 		n.set_meta("tipo_escondite", "casillero")
 		n.add_to_group("escondites")
 		sala.add_child(n)
@@ -1878,6 +1947,51 @@ func _asegurar_casilleros_extra() -> void:
 
 		idx += 1
 
+func _asegurar_pasillo_corto() -> void:
+	var sala = _sala_actual()
+	if sala == null or sala.get_node_or_null("PasilloCorto") != null:
+		return
+	var pasillo := Node3D.new()
+	pasillo.name = "PasilloCorto"
+	sala.add_child(pasillo)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.16, 0.15, 0.14, 1.0)
+	mat.roughness = 0.95
+	# Dos paredes laterales cortas entre la puerta (z=12) y la sala (z=7).
+	for lado in [-1, 1]:
+		var x: float = 1.9 * float(lado)
+		var cuerpo := StaticBody3D.new()
+		cuerpo.name = "Lado_%s" % ("Izq" if lado < 0 else "Der")
+		cuerpo.position = Vector3(x, 2.0, 9.5)
+		pasillo.add_child(cuerpo)
+		var col := CollisionShape3D.new()
+		var forma := BoxShape3D.new()
+		forma.size = Vector3(0.2, 4.0, 5.0)
+		col.shape = forma
+		cuerpo.add_child(col)
+		var malla := MeshInstance3D.new()
+		var caja := BoxMesh.new()
+		caja.size = Vector3(0.2, 4.0, 5.0)
+		malla.mesh = caja
+		malla.material_override = mat
+		cuerpo.add_child(malla)
+	# Techo bajo del pasillo
+	var techo := StaticBody3D.new()
+	techo.name = "Techo"
+	techo.position = Vector3(0, 4.0, 9.5)
+	pasillo.add_child(techo)
+	var col_t := CollisionShape3D.new()
+	var forma_t := BoxShape3D.new()
+	forma_t.size = Vector3(4.0, 0.2, 5.0)
+	col_t.shape = forma_t
+	techo.add_child(col_t)
+	var malla_t := MeshInstance3D.new()
+	var caja_t := BoxMesh.new()
+	caja_t.size = Vector3(4.0, 0.2, 5.0)
+	malla_t.mesh = caja_t
+	malla_t.material_override = mat
+	techo.add_child(malla_t)
+
 func _activar_sala(_tipo_criatura: int) -> void:
 	_terminales_activos.clear()
 	var sala = _sala_actual()
@@ -1887,6 +2001,9 @@ func _activar_sala(_tipo_criatura: int) -> void:
 		sala.set_process(true)
 		sala.set_physics_process(true)
 		_asegurar_casilleros_extra()
+		_asegurar_pasillo_corto()
+		_corregir_objetos_fuera_de_sala()
+		_sincronizar_enemigo_activo()
 		for terminal in sala.find_children("Terminal_*", "", true, false):
 			terminal.set_process(true)
 			_terminales_activos.append(terminal)
@@ -1922,22 +2039,17 @@ func _activar_sala(_tipo_criatura: int) -> void:
 	_puerta_abierta = false
 	_puerta_bloqueada = false
 	_objeto_elegido_mesa = false
+	_sincronizar_enemigo_activo()
 	_limpiar_mesa_objetos()
 	_actualizar_visibilidad_hud()
 	if jugador:
 		jugador.oculto = false
 		jugador.set_physics_process(true)
 		jugador.global_position = POSICION_EXTERIOR
+		_mirar_hacia_mesa()
 	if enemigo:
-		# Spawn lejos del lobby (parte profunda de la sala), nunca cerca de la entrada.
-		var spawns_lejos := [
-			Vector3(6, 1, -58),
-			Vector3(-8, 1, -62),
-			Vector3(12, 1, -48),
-			Vector3(-14, 1, -52),
-			Vector3(0, 1, -66)
-		]
-		enemigo.global_position = spawns_lejos[randi() % spawns_lejos.size()]
+		# Spawn LEJOS del lobby y libre de paredes/objetos.
+		enemigo.global_position = _buscar_spawn_entidad()
 		enemigo.estado_actual = 0
 		enemigo.velocity = Vector3.ZERO
 	_aplicar_color_criatura()
@@ -1989,7 +2101,8 @@ func _preparar_mesa_objetos() -> void:
 		return
 	var mesa := Node3D.new()
 	mesa.name = "MesaObjetos"
-	mesa.position = Vector3(-4.1, 0, 22.6)
+	# Más hacia adentro del lobby para no traspasar pared
+	mesa.position = _mantener_dentro_sala(Vector3(-2.8, 0, 20.8), 3.0)
 	sala.add_child(mesa)
 
 	# Tablero de mesa (más grande para separar objetos y lámpara)
@@ -2012,6 +2125,16 @@ func _preparar_mesa_objetos() -> void:
 		pata.material_override = mat_mesa
 		mesa.add_child(pata)
 
+	# Colisión de la mesa
+	var sb_mesa := StaticBody3D.new()
+	var col_mesa := CollisionShape3D.new()
+	var shape_mesa := BoxShape3D.new()
+	shape_mesa.size = Vector3(4.6, 1.0, 1.4)
+	col_mesa.shape = shape_mesa
+	col_mesa.position = Vector3(0, 0.5, 0)
+	sb_mesa.add_child(col_mesa)
+	mesa.add_child(sb_mesa)
+
 	# Muebles simples alrededor (decoracion, no estorban puerta)
 	_agregar_mueble_lobby(mesa, Vector3(-2.1, 0.45, -1.2), Vector3(0.7, 0.9, 0.7), Color(0.28, 0.2, 0.14, 1))
 	_agregar_mueble_lobby(mesa, Vector3(2.7, 0.35, 0.2), Vector3(0.9, 0.7, 0.9), Color(0.22, 0.22, 0.24, 1))
@@ -2020,7 +2143,8 @@ func _preparar_mesa_objetos() -> void:
 	# Lampara de lobby (unica luz principal del lobby) - separada de los objetos
 	var lampara := Node3D.new()
 	lampara.name = "LamparaLobby"
-	lampara.position = Vector3(1.9, 0.0, -0.45)
+	# Encima de la mesa (tablero a y~1.0)
+	lampara.position = Vector3(1.7, 1.0, -0.35)
 	mesa.add_child(lampara)
 	var base_l := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
@@ -2217,6 +2341,119 @@ func _al_elegir_objeto_entrada(tipo_objeto: int) -> void:
 	_elegir_objeto_mesa(tipo_objeto)
 
 # Solo el objeto elegido est� activo: los dem�s no responden ni se ven.
+func _mantener_enemigo_en_sala() -> void:
+	if enemigo == null or not is_instance_valid(enemigo):
+		return
+	var p: Vector3 = enemigo.global_position
+	# Antes de entrar: confinada a la zona profunda (nunca cerca del lobby).
+	# Después: dentro de la sala, sin pasar al pasillo de entrada.
+	var limite_z := 4.0 if _ya_entro else -25.0
+	var corregido := _mantener_dentro_sala(p, 2.0)
+	if corregido.z > limite_z:
+		corregido.z = limite_z
+	if corregido.distance_to(p) > 0.05:
+		enemigo.global_position = corregido
+
+func _mirar_hacia_mesa() -> void:
+	if jugador == null:
+		return
+	var mesa_pos: Vector3 = Vector3(-2.8, jugador.global_position.y, 20.8)
+	var dir: Vector3 = mesa_pos - jugador.global_position
+	dir.y = 0.0
+	if dir.length() > 0.1:
+		jugador.rotation.y = atan2(-dir.x, -dir.z)
+
+func _buscar_spawn_entidad() -> Vector3:
+	# Busca un punto LEJOS del lobby y realmente libre (cápsula completa, sin paredes/objetos).
+	var espacio := get_world_3d().direct_space_state if is_inside_tree() else null
+	var libres: Array[Vector3] = []
+	for z in range(-68, -26, 6):
+		for x in range(-34, 35, 6):
+			var p := _mantener_dentro_sala(Vector3(float(x), 1.2, float(z)), 3.0)
+			if p.z > -25.0:
+				continue
+			if espacio == null:
+				libres.append(p)
+				continue
+			var forma := CapsuleShape3D.new()
+			forma.radius = 0.55
+			forma.height = 3.5
+			var consulta := PhysicsShapeQueryParameters3D.new()
+			consulta.shape = forma
+			# La cápsula real de la entidad está centrada a +0.65 sobre el origen.
+			consulta.transform = Transform3D(Basis(), p + Vector3(0, 0.65, 0))
+			consulta.collision_mask = 0xFFFFFFFF
+			if enemigo is CollisionObject3D:
+				consulta.exclude = [(enemigo as CollisionObject3D).get_rid()]
+			if espacio.intersect_shape(consulta, 1).is_empty():
+				libres.append(p)
+	if libres.is_empty():
+		return _mantener_dentro_sala(Vector3(0, 1.2, -58), 3.0)
+	libres.shuffle()
+	return libres[0]
+
+func _sincronizar_enemigo_activo() -> void:
+	if enemigo == null:
+		return
+	# Activa siempre (patrulla) salvo game over; se la confina lejos del lobby aparte.
+	var activo := not juego_bloqueado_por_borrado
+	enemigo.visible = activo
+	enemigo.set_physics_process(activo)
+	enemigo.set_process(activo)
+	if not activo:
+		enemigo.velocity = Vector3.ZERO
+
+func _crear_modelo_caja_mano() -> void:
+	if _modelo_caja_mano != null and is_instance_valid(_modelo_caja_mano):
+		return
+	if caja_musical == null or not is_instance_valid(caja_musical):
+		return
+	var modelo_mundo := caja_musical.get_node_or_null("ModeloCaja")
+	if modelo_mundo == null:
+		return
+	var cam := get_node_or_null("Jugador/Cabeza/Camera3D")
+	if cam == null:
+		return
+	_modelo_caja_mano = modelo_mundo.duplicate(Node.DUPLICATE_USE_INSTANTIATION) as Node3D
+	if _modelo_caja_mano == null:
+		return
+	_modelo_caja_mano.name = "ModeloCajaMano"
+	_modelo_caja_mano.scale = Vector3(0.5, 0.5, 0.5)
+	_modelo_caja_mano.position = Vector3(0.24, -0.28, -0.48)
+	# Girada 90°: el lado izquierdo (manivela) mira a la cámara y el giro de la
+	# perilla se ve de frente (círculo completo), no de canto.
+	_modelo_caja_mano.rotation_degrees = Vector3(8, 90, 0)
+	_modelo_caja_mano.visible = false
+	cam.add_child(_modelo_caja_mano)
+	_manivela_mano = _modelo_caja_mano.get_node_or_null("Manivela") as Node3D
+	_tapa_mano = _modelo_caja_mano.get_node_or_null("BisagraTapa") as Node3D
+	_caja_mano_pos_base = _modelo_caja_mano.position
+	_caja_mano_rot_base = _modelo_caja_mano.rotation
+	_caja_mano_lista_base = true
+
+func _actualizar_caja_mano(delta: float, tipo: int, con_camara: bool) -> void:
+	if _modelo_caja_mano == null or not is_instance_valid(_modelo_caja_mano):
+		_crear_modelo_caja_mano()
+		if _modelo_caja_mano == null:
+			return
+	var visible_obj: bool = tipo == 0 and _ya_entro and not con_camara and jugador != null and not bool(jugador.oculto)
+	var en_mano: bool = caja_musical != null and is_instance_valid(caja_musical) and int(caja_musical.estado_caja) == 0
+	_modelo_caja_mano.visible = visible_obj and en_mano
+	if not _modelo_caja_mano.visible:
+		return
+	var cargando: bool = Input.is_action_pressed("accion_principal")
+	var pos_obj: Vector3 = _caja_mano_pos_base if cargando else (_caja_mano_pos_base + Vector3(0.04, -0.28, 0.10))
+	var rot_obj: Vector3 = _caja_mano_rot_base if cargando else (_caja_mano_rot_base + Vector3(deg_to_rad(24.0), deg_to_rad(-10.0), deg_to_rad(10.0)))
+	var vel_lerp: float = 11.0 * delta
+	_modelo_caja_mano.position = _modelo_caja_mano.position.lerp(pos_obj, clampf(vel_lerp, 0.0, 1.0))
+	_modelo_caja_mano.rotation = _modelo_caja_mano.rotation.lerp(rot_obj, clampf(vel_lerp, 0.0, 1.0))
+	# Manivela: gira rápido mientras se recarga; la tapa se entreabre.
+	if _manivela_mano:
+		_manivela_mano.rotation.x += delta * (14.0 if cargando else 1.2)
+	if _tapa_mano:
+		var angulo: float = deg_to_rad(28.0) if cargando else 0.0
+		_tapa_mano.rotation.x = lerp(_tapa_mano.rotation.x, angulo, clampf(delta * 8.0, 0.0, 1.0))
+
 func _sincronizar_objeto() -> void:
 	if gestor_sala == null:
 		return
@@ -2315,16 +2552,17 @@ func _crear_texto_toma_objeto() -> void:
 		return
 	var n := Node3D.new()
 	n.name = "TextoTomaObjeto"
-	# Cerca de la mesa/objetos del lobby
-	n.position = Vector3(-4.1, 2.1, 21.7)
+	# Detrás de la mesa, cerca de la pared del lobby (visible, sin traspasar)
+	n.position = _mantener_dentro_sala(Vector3(-2.8, 2.15, 22.8), 1.2)
 	n.rotation_degrees = Vector3(0, 180, 0)
 	sala.add_child(n)
 	var lbl := Label3D.new()
-	lbl.text = "TOMA UN OBJETO\n↓"
-	lbl.font_size = 56
-	lbl.modulate = Color(0.8, 0.1, 0.1, 1)
+	lbl.text = "AGARRA UN OBJETO\n↓"
+	lbl.font_size = 44
+	lbl.modulate = Color(0.85, 0.12, 0.12, 1)
 	lbl.outline_modulate = Color(0,0,0,1)
 	lbl.outline_size = 10
+	lbl.no_depth_test = false
 	n.add_child(lbl)
 
 func _configurar_reflejos_sala() -> void:
@@ -2377,38 +2615,88 @@ func _actualizar_hud_personaje(delta: float) -> void:
 	var moviendo: bool = Vector2(jugador.velocity.x, jugador.velocity.z).length() > 0.2 and jugador.is_on_floor()
 	var agachado := bool(jugador.get("agachado_actual"))
 	var corriendo: bool = moviendo and Input.is_action_pressed("correr") and not agachado
-	var vel := 10.0 if corriendo else (6.0 if moviendo else 2.0)
-	var paso := 2.0 if corriendo else (1.0 if moviendo else 0.0)
+	var vel := 12.0 if corriendo else (7.0 if moviendo else 2.0)
+	var paso := 3.5 if corriendo else (2.0 if moviendo else 0.0)
 	var bob := 0.0
 	if moviendo:
-		bob = -1.0 if int(floor(_hud_p_t * vel)) % 2 == 0 else 0.0
+		bob = -2.0 if (corriendo and int(floor(_hud_p_t * vel)) % 2 == 0) else (-1.0 if int(floor(_hud_p_t * vel)) % 2 == 0 else 0.0)
 	elif int(floor(_hud_p_t * 2.0)) % 2 == 0:
+		bob = -1.0
+	else:
 		bob = 0.0
 	var base := Vector2(0,0)
-	var cuerpo_y := 8.0 + (3.0 if agachado else 0.0) + bob
+	var cuerpo_y := 8.0 + (5.0 if agachado else 0.0) + bob
 	var cabeza_y := cuerpo_y - 7.0
 	var swing := 0.0
 	if moviendo:
 		swing = paso if int(floor(_hud_p_t * vel)) % 2 == 0 else -paso
+	# pose base
 	_hud_p_head.position = base + Vector2(1, cabeza_y)
 	_hud_p_body.position = base + Vector2(1, cuerpo_y)
 	_hud_p_arm_l.position = base + Vector2(-1, cuerpo_y + 1 + swing)
 	_hud_p_arm_r.position = base + Vector2(7, cuerpo_y + 1 - swing)
 	_hud_p_leg_l.position = base + Vector2(1, cuerpo_y + 8 + swing)
 	_hud_p_leg_r.position = base + Vector2(5, cuerpo_y + 8 - swing)
+
 	if agachado:
-		_hud_p_body.size = Vector2(6,6)
-		_hud_p_leg_l.size = Vector2(2,4)
-		_hud_p_leg_r.size = Vector2(2,4)
+		# Agachado: más bajo y compacto
+		_hud_p_body.size = Vector2(6,5)
+		_hud_p_head.size = Vector2(6,5)
+		_hud_p_leg_l.size = Vector2(2,3)
+		_hud_p_leg_r.size = Vector2(2,3)
+		_hud_p_arm_l.size = Vector2(2,4)
+		_hud_p_arm_r.size = Vector2(2,4)
+		_hud_p_head.position = base + Vector2(1, cuerpo_y - 5.0)
 		_hud_p_arm_l.position = base + Vector2(-1, cuerpo_y + 2)
 		_hud_p_arm_r.position = base + Vector2(7, cuerpo_y + 2)
-	else:
+		_hud_p_leg_l.position = base + Vector2(1, cuerpo_y + 5)
+		_hud_p_leg_r.position = base + Vector2(5, cuerpo_y + 5)
+	elif corriendo:
+		# Corriendo: más inclinado y con zancada grande
 		_hud_p_body.size = Vector2(6,8)
+		_hud_p_head.size = Vector2(6,6)
+		_hud_p_leg_l.size = Vector2(2,7)
+		_hud_p_leg_r.size = Vector2(2,7)
+		_hud_p_arm_l.size = Vector2(2,7)
+		_hud_p_arm_r.size = Vector2(2,7)
+		_hud_p_head.position = base + Vector2(2, cabeza_y)
+		_hud_p_body.position = base + Vector2(2, cuerpo_y)
+		_hud_p_arm_l.position = base + Vector2(-1, cuerpo_y + swing * 0.5)
+		_hud_p_arm_r.position = base + Vector2(7, cuerpo_y - swing * 0.5)
+		_hud_p_leg_l.position = base + Vector2(1, cuerpo_y + 8 + swing)
+		_hud_p_leg_r.position = base + Vector2(5, cuerpo_y + 8 - swing)
+	elif moviendo:
+		# Caminando: swing medio
+		_hud_p_body.size = Vector2(6,8)
+		_hud_p_head.size = Vector2(6,6)
 		_hud_p_leg_l.size = Vector2(2,6)
 		_hud_p_leg_r.size = Vector2(2,6)
-	# color/estado (pixel) - muñeco totalmente blanco
+		_hud_p_arm_l.size = Vector2(2,6)
+		_hud_p_arm_r.size = Vector2(2,6)
+	else:
+		# Quieto: erguido, respiración suave
+		_hud_p_body.size = Vector2(6,8)
+		_hud_p_head.size = Vector2(6,6)
+		_hud_p_leg_l.size = Vector2(2,6)
+		_hud_p_leg_r.size = Vector2(2,6)
+		_hud_p_arm_l.size = Vector2(2,6)
+		_hud_p_arm_r.size = Vector2(2,6)
+		_hud_p_arm_l.position = base + Vector2(-1, cuerpo_y + 1)
+		_hud_p_arm_r.position = base + Vector2(7, cuerpo_y + 1)
+		_hud_p_leg_l.position = base + Vector2(1, cuerpo_y + 8)
+		_hud_p_leg_r.position = base + Vector2(5, cuerpo_y + 8)
+
+	# Muñeco totalmente blanco (con leve diferencia de brillo por estado)
 	var c := Color(1.0, 1.0, 1.0, 1.0)
-	_hud_p_head.color = c
+	if corriendo:
+		c = Color(1.0, 1.0, 1.0, 1.0)
+	elif agachado:
+		c = Color(0.85, 0.85, 0.85, 1.0)
+	elif moviendo:
+		c = Color(0.95, 0.95, 0.95, 1.0)
+	else:
+		c = Color(0.9, 0.9, 0.9, 1.0)
+	_hud_p_head.color = Color(1,1,1,1)
 	_hud_p_body.color = c
 	_hud_p_arm_l.color = c
 	_hud_p_arm_r.color = c
@@ -2618,8 +2906,9 @@ func _crear_nota_instrucciones() -> void:
 		return
 	_nota_lobby_node = Node3D.new()
 	_nota_lobby_node.name = "NotaInstrucciones"
-	_nota_lobby_node.position = Vector3(4.6, 1.55, 16.2)
-	_nota_lobby_node.rotation_degrees = Vector3(0, -90, 0)
+	# Al lado de la mesa, en la pared izquierda del lobby.
+	_nota_lobby_node.position = Vector3(-6.05, 2.45, 20.4)
+	_nota_lobby_node.rotation_degrees = Vector3(0, 90, 0)
 	sala.add_child(_nota_lobby_node)
 
 	# Solo texto en la pared (sin papel flotando)
@@ -2761,11 +3050,14 @@ func _cargar_partida_si_corresponde() -> void:
 	# aplicar estado basico
 	if jugador and is_instance_valid(jugador):
 		jugador.global_position = _checkpoint_pos
+		if _checkpoint_pos == POSICION_EXTERIOR:
+			_mirar_hacia_mesa()
 	_ya_entro = _checkpoint_pos != POSICION_EXTERIOR
 	if _nota_lobby_leida and _nota_lobby_node and is_instance_valid(_nota_lobby_node):
 		_nota_lobby_node.visible = false
 	_actualizar_visibilidad_hud()
 	_sincronizar_objeto()
+	_sincronizar_enemigo_activo()
 	_actualizar_hud_objetivos()
 	_mostrar_mensaje_puerta("Partida cargada")
 
@@ -2836,6 +3128,7 @@ func _actualizar_puerta(delta: float) -> void:
 				visor.puede_escanear = true
 			_actualizar_visibilidad_hud()
 			_sincronizar_objeto()
+			_sincronizar_enemigo_activo()
 			_animar_puerta(false)
 			_puerta_bloqueada = true
 			_mostrar_mensaje_escapa()
@@ -2880,6 +3173,37 @@ func _al_iniciar_borrado_sala(duracion: float):
 		if jugador:
 			tween.tween_property(jugador, "scale", Vector3(0.01, 0.01, 0.01), duracion)
 
+func _iniciar_animacion_muerte() -> void:
+	if _animando_muerte:
+		return
+	_animando_muerte = true
+	# La criatura deja de golpear y se marcha.
+	if enemigo and is_instance_valid(enemigo):
+		if enemigo.has_method("perder_vision_jugador"):
+			enemigo.perder_vision_jugador()
+		var dir_huida := Vector3(randf_range(-1.0, 1.0), 0.0, -1.0).normalized()
+		var destino_huida := _mantener_dentro_sala(enemigo.global_position + dir_huida * 30.0, 3.0)
+		enemigo.set("estado_actual", 0)
+		enemigo.set("punto_patrulla", destino_huida)
+		enemigo.set("objetivo_posicion", destino_huida)
+	# La cámara del jugador cae al piso.
+	var cam := get_node_or_null("Jugador/Cabeza/Camera3D") as Camera3D
+	if cam and jugador:
+		var destino: Vector3 = jugador.global_position + Vector3(0.18, 0.24, 0.28)
+		var tw := create_tween()
+		tw.tween_property(cam, "global_position", destino, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(cam, "rotation_degrees", Vector3(-72.0, cam.rotation_degrees.y, 84.0), 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(1.0)
+		tw.tween_callback(_terminar_animacion_muerte)
+	else:
+		get_tree().create_timer(0.1).timeout.connect(_terminar_animacion_muerte)
+
+func _terminar_animacion_muerte() -> void:
+	if gestor_sala and gestor_sala.has_method("forzar_game_over"):
+		gestor_sala.forzar_game_over("El personaje ha muerto. La simulación se ha detenido.")
+	else:
+		_al_activar_game_over("El personaje ha muerto. La simulación se ha detenido.")
+
 func _al_activar_game_over(motivo: String):
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if visor and visor.visor_activo:
@@ -2892,12 +3216,16 @@ func _al_activar_game_over(motivo: String):
 		pantalla_game_over.visible = true
 
 func _al_activar_game_over_por_muerte() -> void:
+	# Si está corriendo la animación de muerte, el game over se muestra al final.
+	if _animando_muerte:
+		return
 	if gestor_sala and gestor_sala.has_method("forzar_game_over"):
 		gestor_sala.forzar_game_over("El personaje ha muerto. La simulación se ha detenido.")
 	else:
 		_al_activar_game_over("El personaje ha muerto. La simulación se ha detenido.")
 
 func boton_reintentar_sala_presionado():
+	_animando_muerte = false
 	if pantalla_game_over and pantalla_game_over.has_method("ocultar_game_over"):
 		pantalla_game_over.ocultar_game_over()
 	elif pantalla_game_over:
@@ -2982,6 +3310,7 @@ func _physics_process(delta):
 		_actualizar_croquis_reloj()
 	_actualizar_puerta(delta)
 	_actualizar_fusible()
+	_mantener_enemigo_en_sala()
 
 	# Solo cuenta lo que se mueve por el suelo: caer no debe sonar como correr.
 	var vel_jug: float = Vector2(jugador.velocity.x, jugador.velocity.z).length()

@@ -143,7 +143,7 @@ func evaluar_iluminacion_criatura(criatura: Node3D):
 			criatura.recibir_molestia_luz(true)
 		if _tiempo_apuntando_ojos >= tiempo_para_cegar:
 			if criatura.has_method("aplicar_stun"):
-				criatura.aplicar_stun(duracion_stun)
+				criatura.aplicar_stun(duracion_stun, true)
 				_tiempo_parpadeo = 1.2
 				tiempo_cooldown_restante = duracion_cooldown
 				criatura_stuneada.emit(criatura, duracion_stun)

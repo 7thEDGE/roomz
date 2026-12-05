@@ -51,6 +51,10 @@ func _construir_puerta_salida() -> void:
 	_crear_caja(marco, Vector3(-1.2, 1.7, 0), Vector3(0.2, 3.6, 0.35), _mat_estado)
 	_crear_caja(marco, Vector3(1.2, 1.7, 0), Vector3(0.2, 3.6, 0.35), _mat_estado)
 	_crear_caja(marco, Vector3(0.0, 3.5, 0), Vector3(2.6, 0.2, 0.35), _mat_estado)
+	# Colisión del marco
+	_crear_colision(Vector3(-1.2, 1.7, 0), Vector3(0.2, 3.6, 0.35))
+	_crear_colision(Vector3(1.2, 1.7, 0), Vector3(0.2, 3.6, 0.35))
+	_crear_colision(Vector3(0.0, 3.5, 0), Vector3(2.6, 0.2, 0.35))
 
 	# Hoja de puerta
 	var hoja := MeshInstance3D.new()
@@ -94,6 +98,13 @@ func _construir_puerta_salida() -> void:
 	_crear_caja(pasillo, Vector3(0.0, 3.5, 0.0), Vector3(3.2, 0.2, 4.4), mat_claro)
 	_crear_caja(pasillo, Vector3(0.0, -0.1, 0.0), Vector3(3.2, 0.2, 4.4), mat_claro)
 	_crear_caja(pasillo, Vector3(0.0, 1.7, -2.2), Vector3(3.2, 3.6, 0.2), mat_claro)
+	# Colisión de las paredes del pasillo de salida (relativas al pasillo)
+	var off := pasillo.position
+	_crear_colision(off + Vector3(-1.5, 1.7, 0.0), Vector3(0.2, 3.6, 4.4))
+	_crear_colision(off + Vector3(1.5, 1.7, 0.0), Vector3(0.2, 3.6, 4.4))
+	_crear_colision(off + Vector3(0.0, 3.5, 0.0), Vector3(3.2, 0.2, 4.4))
+	_crear_colision(off + Vector3(0.0, -0.1, 0.0), Vector3(3.2, 0.2, 4.4))
+	_crear_colision(off + Vector3(0.0, 1.7, -2.2), Vector3(3.2, 3.6, 0.2))
 
 	# Pantalla de estatica al fondo
 	_img_estatica = Image.create(96, 64, false, Image.FORMAT_RGB8)
@@ -124,6 +135,14 @@ func _construir_puerta_salida() -> void:
 	pasillo.add_child(luz)
 
 	# Sin luz de estado: la puerta no debe verse evidente.
+
+func _crear_colision(pos: Vector3, tam: Vector3) -> void:
+	var col := CollisionShape3D.new()
+	var forma := BoxShape3D.new()
+	forma.size = tam
+	col.shape = forma
+	col.position = pos
+	add_child(col)
 
 func _crear_caja(padre: Node3D, pos: Vector3, tam: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new()

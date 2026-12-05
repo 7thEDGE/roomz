@@ -10,6 +10,8 @@ signal ruido_entidad_emitido(nivel: float, posicion: Vector3)
 signal sacar_jugador_de_escondite(escondite: Node3D)
 
 var _snd_golpe: AudioStreamPlayer3D = null
+var _snd_grito: AudioStreamPlayer3D = null
+var _grito_cooldown: float = 0.0
 
 @export_group("Tipo de Criatura")
 @export var es_sordo: bool = false
@@ -62,11 +64,18 @@ var _tiempo_registro_restante: float = 0.0
 var en_casillero: bool = false
 var temporizador_ataque: float = 0.0
 var tiempo_stun_restante: float = 0.0
+var tiempo_ralentizado_restante: float = 0.0
+var factor_ralentizacion: float = 1.0
 var gravedad: float = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 var nivel_ruido_jugador: int = 0
 # Detecta si la criatura se queda empujando una pared y elige otro destino.
 var _tiempo_chequeo_avance: float = 0.0
 var _pos_chequeo_avance: Vector3 = Vector3.ZERO
+var _mask_colision_original: int = 1
+var _desatascando: bool = false
+var _tiempo_desatasco: float = 0.0
+var _pos_desatasco: Vector3 = Vector3.ZERO
+var _intentos_atasco: int = 0
 var _tiempo_ruido_propio: float = 0.0
 var jugador_visto: bool = false
 var _tiempo_animacion: float = 0.0
@@ -91,6 +100,7 @@ var _tiempo_escape: float = 0.0
 var _direccion_escape: Vector3 = Vector3.FORWARD
 
 func _ready():
+	_mask_colision_original = collision_mask
 	if sensor:
 		sensor.deteccion_visual_cambiada.connect(_al_cambiar_vision)
 		sensor.ruido_detectado.connect(_al_detectar_ruido)
@@ -162,12 +172,21 @@ func configurar_tipo(tipo: int) -> void:
 	_tiempo_escape = 0.0
 	_direccion_escape = Vector3.FORWARD
 
+func aplicar_ralentizacion(duracion: float, factor: float = 0.35) -> void:
+	tiempo_ralentizado_restante = maxf(tiempo_ralentizado_restante, duracion)
+	factor_ralentizacion = minf(factor_ralentizacion, factor)
+
 func _physics_process(delta):
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
+	tiempo_ralentizado_restante = maxf(0.0, tiempo_ralentizado_restante - delta)
+	if tiempo_ralentizado_restante <= 0.0:
+		factor_ralentizacion = 1.0
 
 	if temporizador_ataque > 0.0:
 		temporizador_ataque = maxf(0.0, temporizador_ataque - delta)
+	if _grito_cooldown > 0.0:
+		_grito_cooldown = maxf(0.0, _grito_cooldown - delta)
 
 	if estado_actual == Estado.ATURDIDA:
 		tiempo_stun_restante = maxf(0.0, tiempo_stun_restante - delta)
@@ -189,7 +208,7 @@ func _physics_process(delta):
 			_mover_hacia(punto_patrulla, velocidad_patrulla, delta)
 
 		Estado.INVESTIGANDO:
-			_mover_hacia(objetivo_posicion, velocidad_patrulla, delta)
+			_mover_hacia(objetivo_posicion, velocidad_patrulla * factor_ralentizacion, delta)
 
 			# El Guardia recorre el escondite donde te vio entrar: si llega,
 			# te saca del casillero en vez de quedarse mirando la puerta.
@@ -208,7 +227,7 @@ func _physics_process(delta):
 			if caja_objetivo != null and is_instance_valid(caja_objetivo):
 				if global_position.distance_to(caja_objetivo.global_position) <= distancia_ataque + 0.9:
 					# Daña la caja sin quedarse quieta: rodea el objetivo mientras golpea.
-					_rodear_objetivo(caja_objetivo.global_position, velocidad_patrulla * 0.45)
+					_rodear_objetivo(caja_objetivo.global_position, velocidad_patrulla * 0.45 * factor_ralentizacion)
 					if caja_objetivo.has_method("recibir_dano_criatura"):
 						caja_objetivo.recibir_dano_criatura(dano_a_caja_por_seg * delta)
 					return
@@ -220,18 +239,23 @@ func _physics_process(delta):
 
 		Estado.PERSIGUIENDO:
 			caja_objetivo = null
-			if global_position.distance_to(objetivo_posicion) <= distancia_ataque:
+			var pos_ataque := objetivo_posicion
+			if es_ciego:
+				# El ciego golpea por contacto real con el jugador.
+				pos_ataque = posicion_jugador
+				objetivo_posicion = posicion_jugador
+			if global_position.distance_to(pos_ataque) <= distancia_ataque:
 				# Al alcance sigue rodeando al jugador en vez de plantarse.
-				_rodear_objetivo(objetivo_posicion, velocidad_patrulla * 0.5)
+				_rodear_objetivo(pos_ataque, velocidad_patrulla * 0.5 * factor_ralentizacion)
 			else:
-				_mover_hacia(objetivo_posicion, velocidad_persecucion, delta)
-			if global_position.distance_to(objetivo_posicion) <= distancia_ataque + 0.3 and temporizador_ataque <= 0.0:
+				_mover_hacia(pos_ataque, velocidad_persecucion * factor_ralentizacion, delta)
+			if global_position.distance_to(pos_ataque) <= distancia_ataque + 0.3 and temporizador_ataque <= 0.0:
 				temporizador_ataque = cooldown_ataque
 				_reproducir_quejido_golpe()
 				golpe_a_jugador.emit()
 
 		Estado.HUYENDO:
-			_mover_hacia(objetivo_posicion, velocidad_huida, delta)
+			_mover_hacia(objetivo_posicion, velocidad_huida * factor_ralentizacion, delta)
 			if global_position.distance_to(objetivo_posicion) < 1.5:
 				estado_actual = Estado.PATRULLA
 
@@ -245,6 +269,7 @@ func _physics_process(delta):
 
 	move_and_slide()
 	_comprobar_atasco(delta)
+	_actualizar_desatasco(delta)
 	_actualizar_ruido_propio(delta)
 	_actualizar_animacion(delta)
 
@@ -328,7 +353,16 @@ func _comprobar_atasco(delta: float) -> void:
 	_tiempo_chequeo_avance = 0.0
 	_pos_chequeo_avance = global_position
 	if avance >= 0.6:
+		_intentos_atasco = 0
 		return
+	_intentos_atasco += 1
+	# Si lleva varios chequeos sin avanzar y no está aturdida, se permite
+	# desactivar temporalmente la colisión con objetos hasta salir del atasco.
+	if _intentos_atasco >= 2 and not _desatascando and estado_actual != Estado.ATURDIDA:
+		_desatascando = true
+		_tiempo_desatasco = 0.0
+		_pos_desatasco = global_position
+		collision_mask = 0
 	# Está empujando una pared: caminar un momento en dirección libre.
 	_direccion_escape = _elegir_direccion_libre()
 	_tiempo_escape = 1.2
@@ -339,6 +373,27 @@ func _comprobar_atasco(delta: float) -> void:
 		caja_objetivo = null
 		escondite_objetivo = null
 		estado_actual = Estado.PATRULLA
+
+func _actualizar_desatasco(delta: float) -> void:
+	if not _desatascando:
+		return
+	_tiempo_desatasco += delta
+	if estado_actual == Estado.ATURDIDA:
+		_terminar_desatasco()
+		return
+	# Avanza en la dirección libre sin colisión con objetos.
+	velocity.x = _direccion_escape.x * velocidad_patrulla * 1.3
+	velocity.z = _direccion_escape.z * velocidad_patrulla * 1.3
+	global_position = _limitar_a_sala(global_position)
+	if global_position.distance_to(_pos_desatasco) > 1.6 or _tiempo_desatasco > 1.6:
+		_terminar_desatasco()
+
+func _terminar_desatasco() -> void:
+	collision_mask = _mask_colision_original
+	_desatascando = false
+	_intentos_atasco = 0
+	_tiempo_chequeo_avance = 0.0
+	_pos_chequeo_avance = global_position
 
 func _elegir_direccion_libre() -> Vector3:
 	var espacio = get_world_3d().direct_space_state
@@ -627,6 +682,8 @@ func recibir_nivel_ruido_jugador(nivel: int, pos_jugador: Vector3) -> void:
 		estado_actual = Estado.INVESTIGANDO
 
 func aplicar_stun(duracion: float):
+	if _desatascando:
+		_terminar_desatasco()
 	if es_ciego:
 		return
 	_cancelar_registro_escondite()
@@ -710,9 +767,12 @@ func _al_cambiar_vision(ve_al_jugador: bool):
 		return
 
 	if ve_al_jugador:
+		var ya_perseguia := estado_actual == Estado.PERSIGUIENDO
 		caja_objetivo = null
 		_cancelar_registro_escondite()
 		estado_actual = Estado.PERSIGUIENDO
+		if not ya_perseguia:
+			_gritar_persecucion()
 	elif estado_actual == Estado.PERSIGUIENDO:
 		# Conservar la última posición conocida como objetivo de investigación.
 		caja_objetivo = null
@@ -800,6 +860,80 @@ func _limitar_a_sala(punto: Vector3) -> Vector3:
 		punto.y,
 		clampf(punto.z, centro_patrulla.z - radio_patrulla_z, centro_patrulla.z + radio_patrulla_z)
 	)
+
+func _gritar_persecucion() -> void:
+	if _grito_cooldown > 0.0:
+		return
+	_grito_cooldown = 5.0
+	if _snd_grito == null:
+		_snd_grito = AudioStreamPlayer3D.new()
+		_snd_grito.name = "SndGrito"
+		_snd_grito.max_distance = 60.0
+		_snd_grito.unit_size = 10.0
+		add_child(_snd_grito)
+		_snd_grito.stream = _crear_grito()
+	_snd_grito.pitch_scale = randf_range(0.78, 0.95)
+	_snd_grito.play()
+
+func _crear_grito() -> AudioStreamWAV:
+	# Grito monstruoso y glitcheado (capas graves + chillido + bitcrush + cortes).
+	var sample_rate := 22050
+	var dur := 1.35
+	var length := int(sample_rate * dur)
+	var data := PackedByteArray()
+	data.resize(length * 2)
+	var fase_baja := 0.0
+	var fase_alta := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var hold_val := 0.0
+	var hold_count := 0
+	var salto_pitch := 1.0
+	var crush := 24.0
+	for i in range(length):
+		var tt := float(i) / float(sample_rate)
+		var k := tt / dur
+		# Envolvente: ataque rápido, cuerpo y caída.
+		var env := minf(1.0, k * 14.0) * pow(maxf(0.0, 1.0 - k), 1.15)
+		# Saltos de pitch aleatorios (glitch).
+		if rng.randf() < 0.012:
+			salto_pitch = rng.randf_range(0.35, 2.8)
+		# Congelamiento de muestras (stutter digital).
+		if rng.randf() < 0.006:
+			hold_count = rng.randi_range(60, 700)
+		var freq_baja: float = lerpf(110.0, 48.0, k) + sin(tt * 29.0) * 14.0
+		fase_baja += TAU * freq_baja / float(sample_rate)
+		var freq_alta: float = (lerpf(520.0, 240.0, k) + sin(tt * 53.0) * 70.0) * salto_pitch
+		fase_alta += TAU * freq_alta / float(sample_rate)
+		var val := 0.0
+		# Capa de gruñido grave (monstruo).
+		val += sin(fase_baja) * 0.5 + sin(fase_baja * 2.03) * 0.22 + sin(fase_baja * 0.51) * 0.18
+		# Capa de chillido distorsionado.
+		val += sin(fase_alta) * 0.32 + sin(fase_alta * 1.49) * 0.2
+		# Ring modulation + ruido.
+		val *= 0.55 + 0.45 * sin(tt * 97.0)
+		val += (rng.randf() * 2.0 - 1.0) * 0.32
+		# Bitcrush.
+		val = round(val * crush) / crush
+		# Puertas rítmicas (cortes tipo glitch).
+		if int(tt * 22.0) % 9 == 0:
+			val *= 0.15
+		# Stutter: repite la muestra congelada.
+		if hold_count > 0:
+			hold_count -= 1
+			val = hold_val
+		else:
+			hold_val = val
+		val = clampf(val * env * 1.6, -1.0, 1.0)
+		var s := int(val * 32767.0)
+		data[i * 2] = s & 0xFF
+		data[i * 2 + 1] = (s >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	return wav
 
 func _reproducir_quejido_golpe() -> void:
 	if _snd_golpe == null:

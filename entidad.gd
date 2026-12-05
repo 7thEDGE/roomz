@@ -10,6 +10,9 @@ signal ruido_entidad_emitido(nivel: float, posicion: Vector3)
 signal sacar_jugador_de_escondite(escondite: Node3D)
 
 var _snd_golpe: AudioStreamPlayer3D = null
+var _snd_grito: AudioStreamPlayer3D = null
+var _snd_grito_cegado: AudioStreamPlayer3D = null
+var _grito_cooldown: float = 0.0
 
 @export_group("Tipo de Criatura")
 @export var es_sordo: bool = false
@@ -69,12 +72,21 @@ var nivel_ruido_jugador: int = 0
 # Detecta si la criatura se queda empujando una pared y elige otro destino.
 var _tiempo_chequeo_avance: float = 0.0
 var _pos_chequeo_avance: Vector3 = Vector3.ZERO
+var _mask_colision_original: int = 1
+var _desatascando: bool = false
+var _tiempo_desatasco: float = 0.0
+var _pos_desatasco: Vector3 = Vector3.ZERO
+var _intentos_atasco: int = 0
 var _tiempo_ruido_propio: float = 0.0
 var jugador_visto: bool = false
 var _tiempo_animacion: float = 0.0
 var posicion_jugador: Vector3 = Vector3.ZERO
 var _mat_ojos_rojos: Material = null
 var _mat_ojos_verdes: Material = null
+var _mat_ojos_blancos: Material = null
+var _siendo_iluminada_en_cara: bool = false
+var _stun_duracion_total: float = 0.0
+var _t_stun_anim: float = 0.0
 # Patrulla con memoria: recuerda qué terminales ya visitó y alterna con zonas libres.
 var _terminales_patrulla: Array[Node] = []
 var _indice_terminal_patrulla: int = 0
@@ -93,6 +105,7 @@ var _tiempo_escape: float = 0.0
 var _direccion_escape: Vector3 = Vector3.FORWARD
 
 func _ready():
+	_mask_colision_original = collision_mask
 	if sensor:
 		sensor.deteccion_visual_cambiada.connect(_al_cambiar_vision)
 		sensor.ruido_detectado.connect(_al_detectar_ruido)
@@ -177,6 +190,8 @@ func _physics_process(delta):
 
 	if temporizador_ataque > 0.0:
 		temporizador_ataque = maxf(0.0, temporizador_ataque - delta)
+	if _grito_cooldown > 0.0:
+		_grito_cooldown = maxf(0.0, _grito_cooldown - delta)
 
 	if estado_actual == Estado.ATURDIDA:
 		tiempo_stun_restante = maxf(0.0, tiempo_stun_restante - delta)
@@ -259,6 +274,7 @@ func _physics_process(delta):
 
 	move_and_slide()
 	_comprobar_atasco(delta)
+	_actualizar_desatasco(delta)
 	_actualizar_ruido_propio(delta)
 	_actualizar_animacion(delta)
 
@@ -300,9 +316,22 @@ func _actualizar_animacion(delta: float) -> void:
 	if cabeza:
 		cabeza.rotation_degrees.z = sin(_tiempo_animacion) * (3.0 if corriendo else 2.0)
 
-	# Ojos rojos si te está viendo; verdes mientras la linterna la tiene cegada.
+	# Aturdida: se frota la cara con las manos y sacude la cabeza.
+	if estado_actual == Estado.ATURDIDA:
+		_t_stun_anim += delta
+		if brazo_izq:
+			brazo_izq.rotation_degrees = Vector3(-145.0 + sin(_t_stun_anim * 9.0) * 18.0, 0.0, 30.0)
+		if brazo_der:
+			brazo_der.rotation_degrees = Vector3(-145.0 - sin(_t_stun_anim * 9.0) * 18.0, 0.0, -30.0)
+		if cabeza:
+			cabeza.rotation_degrees.z = sin(_t_stun_anim * 13.0) * 8.0
+	else:
+		_t_stun_anim = 0.0
+
+	# Ojos: rojos al verte, verdes al ser iluminada/cegada, blancos en cegada total.
 	var aturdida: bool = estado_actual == Estado.ATURDIDA and tiempo_stun_restante > 0.0
-	var ojos_encendidos: bool = aturdida or (jugador_visto and not es_ciego and not aturdida)
+	var cegada_total: bool = aturdida and tiempo_stun_restante > maxf(0.0, _stun_duracion_total - 1.2)
+	var ojos_encendidos: bool = aturdida or _siendo_iluminada_en_cara or (jugador_visto and not es_ciego and not aturdida)
 	var ojo_izq = forma.get_node_or_null("OjoIzq") as MeshInstance3D
 	var ojo_der = forma.get_node_or_null("OjoDer") as MeshInstance3D
 	if ojo_izq and _mat_ojos_verdes == null:
@@ -312,11 +341,21 @@ func _actualizar_animacion(delta: float) -> void:
 		_mat_ojos_verdes.emission = Color(0.1, 1.0, 0.2, 1)
 		_mat_ojos_verdes.emission_enabled = true
 		_mat_ojos_verdes.emission_energy_multiplier = 4.0
+		_mat_ojos_blancos = StandardMaterial3D.new()
+		_mat_ojos_blancos.albedo_color = Color(1, 1, 1, 1)
+		_mat_ojos_blancos.emission = Color(1, 1, 1, 1)
+		_mat_ojos_blancos.emission_enabled = true
+		_mat_ojos_blancos.emission_energy_multiplier = 5.0
+	var mat_ojo: Material = _mat_ojos_rojos
+	if aturdida:
+		mat_ojo = _mat_ojos_blancos if cegada_total else _mat_ojos_verdes
+	elif _siendo_iluminada_en_cara:
+		mat_ojo = _mat_ojos_verdes
 	for ojo in [ojo_izq, ojo_der]:
 		if ojo == null:
 			continue
 		ojo.visible = ojos_encendidos
-		ojo.material_override = _mat_ojos_verdes if aturdida else _mat_ojos_rojos
+		ojo.material_override = mat_ojo
 
 # Todas las criaturas suenan al moverse menos el Tímido, que va en silencio.
 func _actualizar_ruido_propio(delta: float) -> void:
@@ -342,7 +381,16 @@ func _comprobar_atasco(delta: float) -> void:
 	_tiempo_chequeo_avance = 0.0
 	_pos_chequeo_avance = global_position
 	if avance >= 0.6:
+		_intentos_atasco = 0
 		return
+	_intentos_atasco += 1
+	# Si lleva varios chequeos sin avanzar y no está aturdida, se permite
+	# desactivar temporalmente la colisión con objetos hasta salir del atasco.
+	if _intentos_atasco >= 2 and not _desatascando and estado_actual != Estado.ATURDIDA:
+		_desatascando = true
+		_tiempo_desatasco = 0.0
+		_pos_desatasco = global_position
+		collision_mask = 0
 	# Está empujando una pared: caminar un momento en dirección libre.
 	_direccion_escape = _elegir_direccion_libre()
 	_tiempo_escape = 1.2
@@ -353,6 +401,27 @@ func _comprobar_atasco(delta: float) -> void:
 		caja_objetivo = null
 		escondite_objetivo = null
 		estado_actual = Estado.PATRULLA
+
+func _actualizar_desatasco(delta: float) -> void:
+	if not _desatascando:
+		return
+	_tiempo_desatasco += delta
+	if estado_actual == Estado.ATURDIDA:
+		_terminar_desatasco()
+		return
+	# Avanza en la dirección libre sin colisión con objetos.
+	velocity.x = _direccion_escape.x * velocidad_patrulla * 1.3
+	velocity.z = _direccion_escape.z * velocidad_patrulla * 1.3
+	global_position = _limitar_a_sala(global_position)
+	if global_position.distance_to(_pos_desatasco) > 1.6 or _tiempo_desatasco > 1.6:
+		_terminar_desatasco()
+
+func _terminar_desatasco() -> void:
+	collision_mask = _mask_colision_original
+	_desatascando = false
+	_intentos_atasco = 0
+	_tiempo_chequeo_avance = 0.0
+	_pos_chequeo_avance = global_position
 
 func _elegir_direccion_libre() -> Vector3:
 	var espacio = get_world_3d().direct_space_state
@@ -640,10 +709,18 @@ func recibir_nivel_ruido_jugador(nivel: int, pos_jugador: Vector3) -> void:
 		objetivo_posicion = pos_jugador
 		estado_actual = Estado.INVESTIGANDO
 
-func aplicar_stun(duracion: float):
+func recibir_molestia_luz(activa: bool) -> void:
+	_siendo_iluminada_en_cara = activa
+
+func aplicar_stun(duracion: float, es_cegado: bool = false):
+	if _desatascando:
+		_terminar_desatasco()
+	if es_cegado:
+		_gritar_cegada()
 	if es_ciego:
 		return
 	_cancelar_registro_escondite()
+	_stun_duracion_total = maxf(_stun_duracion_total, duracion)
 	tiempo_stun_restante = maxf(tiempo_stun_restante, duracion)
 	estado_actual = Estado.ATURDIDA
 	caja_objetivo = null
@@ -724,9 +801,12 @@ func _al_cambiar_vision(ve_al_jugador: bool):
 		return
 
 	if ve_al_jugador:
+		var ya_perseguia := estado_actual == Estado.PERSIGUIENDO
 		caja_objetivo = null
 		_cancelar_registro_escondite()
 		estado_actual = Estado.PERSIGUIENDO
+		if not ya_perseguia:
+			_gritar_persecucion()
 	elif estado_actual == Estado.PERSIGUIENDO:
 		# Conservar la última posición conocida como objetivo de investigación.
 		caja_objetivo = null
@@ -814,6 +894,134 @@ func _limitar_a_sala(punto: Vector3) -> Vector3:
 		punto.y,
 		clampf(punto.z, centro_patrulla.z - radio_patrulla_z, centro_patrulla.z + radio_patrulla_z)
 	)
+
+func _gritar_cegada() -> void:
+	# Grito corto, agresivo y errático al ser cegada por la linterna.
+	if _snd_grito_cegado == null:
+		_snd_grito_cegado = AudioStreamPlayer3D.new()
+		_snd_grito_cegado.name = "SndGritoCegado"
+		_snd_grito_cegado.max_distance = 50.0
+		_snd_grito_cegado.unit_size = 9.0
+		add_child(_snd_grito_cegado)
+	_snd_grito_cegado.stream = _crear_grito_cegado()
+	_snd_grito_cegado.pitch_scale = randf_range(1.05, 1.3)
+	_snd_grito_cegado.play()
+
+func _gritar_persecucion() -> void:
+	if _grito_cooldown > 0.0:
+		return
+	_grito_cooldown = 5.0
+	if _snd_grito == null:
+		_snd_grito = AudioStreamPlayer3D.new()
+		_snd_grito.name = "SndGrito"
+		_snd_grito.max_distance = 60.0
+		_snd_grito.unit_size = 10.0
+		add_child(_snd_grito)
+		_snd_grito.stream = _crear_grito()
+	_snd_grito.pitch_scale = randf_range(0.78, 0.95)
+	_snd_grito.play()
+
+func _crear_grito_cegado() -> AudioStreamWAV:
+	# Variante corta (0.55s): chillido agresivo, saturado y errático.
+	var sample_rate := 22050
+	var dur := 0.55
+	var length := int(sample_rate * dur)
+	var data := PackedByteArray()
+	data.resize(length * 2)
+	var fase := 0.0
+	var fase2 := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var salto := 1.0
+	var hold := 0.0
+	var hold_n := 0
+	for i in range(length):
+		var tt := float(i) / float(sample_rate)
+		var k := tt / dur
+		var env := minf(1.0, k * 25.0) * pow(maxf(0.0, 1.0 - k), 0.8)
+		if rng.randf() < 0.035:
+			salto = rng.randf_range(0.3, 3.4)
+		if rng.randf() < 0.02:
+			hold_n = rng.randi_range(30, 320)
+		var f1: float = (lerpf(760.0, 380.0, k) + sin(tt * 91.0) * 120.0) * salto
+		var f2: float = (lerpf(190.0, 95.0, k) + sin(tt * 37.0) * 40.0)
+		fase += TAU * f1 / float(sample_rate)
+		fase2 += TAU * f2 / float(sample_rate)
+		var val := sin(fase) * 0.45 + sin(fase * 1.87) * 0.25 + sin(fase2) * 0.3
+		val *= 0.5 + 0.5 * sin(tt * 160.0) # ring mod agresivo
+		val += (rng.randf() * 2.0 - 1.0) * 0.45
+		val = round(val * 12.0) / 12.0 # bitcrush duro
+		if int(tt * 35.0) % 5 == 0:
+			val *= 0.1
+		if hold_n > 0:
+			hold_n -= 1
+			val = hold
+		else:
+			hold = val
+		val = clampf(val * env * 2.0, -1.0, 1.0)
+		var s := int(val * 32767.0)
+		data[i * 2] = s & 0xFF
+		data[i * 2 + 1] = (s >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+func _crear_grito() -> AudioStreamWAV:
+	# Grito monstruoso: largo, grave y con textura orgánica (menos glitch).
+	var sample_rate := 22050
+	var dur := 2.4
+	var length := int(sample_rate * dur)
+	var data := PackedByteArray()
+	data.resize(length * 2)
+	var fase_sub := 0.0
+	var fase_baja := 0.0
+	var fase_media := 0.0
+	var fase_alta := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var temblor := 1.0
+	var aspereza := 0.0
+	for i in range(length):
+		var tt := float(i) / float(sample_rate)
+		var k := tt / dur
+		# Envolvente larga: ataque, cuerpo sostenido y caída.
+		var env := minf(1.0, k * 6.0) * pow(maxf(0.0, 1.0 - k), 0.75)
+		# Rugido con temblor lento (orgánico, no glitch).
+		temblor = 1.0 + sin(tt * 9.0) * 0.06 + sin(tt * 3.1) * 0.04
+		var f_sub: float = lerpf(42.0, 28.0, k) * temblor
+		var f_baja: float = (lerpf(105.0, 62.0, k) + sin(tt * 17.0) * 9.0) * temblor
+		var f_media: float = (lerpf(230.0, 150.0, k) + sin(tt * 23.0) * 18.0) * temblor
+		var f_alta: float = (lerpf(470.0, 310.0, k) + sin(tt * 41.0) * 30.0) * temblor
+		fase_sub += TAU * f_sub / float(sample_rate)
+		fase_baja += TAU * f_baja / float(sample_rate)
+		fase_media += TAU * f_media / float(sample_rate)
+		fase_alta += TAU * f_alta / float(sample_rate)
+		var val := 0.0
+		# Cuerpo grave del monstruo.
+		val += sin(fase_sub) * 0.34 + sin(fase_baja) * 0.4
+		val += sin(fase_baja * 2.02) * 0.16 + sin(fase_baja * 0.5) * 0.14
+		# Formantes del aullido.
+		val += sin(fase_media) * 0.18 + sin(fase_alta) * 0.08
+		# Aspereza orgánica (ruido filtrado suave).
+		aspereza = lerpf(aspereza, rng.randf() * 2.0 - 1.0, 0.08)
+		val += aspereza * 0.16
+		# Modulación lenta de garganta, sin cortes digitales.
+		val *= 0.72 + 0.28 * sin(tt * 6.5)
+		# Saturación suave (monstruosa) en vez de bitcrush.
+		val = tanh(val * 1.6)
+		val = clampf(val * env * 1.5, -1.0, 1.0)
+		var s := int(val * 32767.0)
+		data[i * 2] = s & 0xFF
+		data[i * 2 + 1] = (s >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	return wav
 
 func _reproducir_quejido_golpe() -> void:
 	if _snd_golpe == null:

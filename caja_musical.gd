@@ -41,9 +41,19 @@ func _ready():
 	vida_actual = vida_maxima_caja
 	cargada = false
 	distancia_interaccion = 2.2
+	# Físicas realistas: rebote, fricción, gravedad normal y CCD para no atravesar paredes.
+	mass = 1.6
+	gravity_scale = 1.0
+	continuous_cd = true
+	contact_monitor = true
+	max_contacts_reported = 6
+	linear_damp = 0.05
+	angular_damp = 0.12
 	physics_material_override = PhysicsMaterial.new()
-	physics_material_override.bounce = 0.35
-	physics_material_override.friction = 0.8
+	physics_material_override.bounce = 0.48
+	physics_material_override.friction = 0.65
+	physics_material_override.absorbent = false
+	body_entered.connect(_al_chocar)
 	_snd_musica = AudioStreamPlayer3D.new()
 	_snd_musica.stream = _crear_musica_caja()
 	_snd_musica.unit_size = 8.0
@@ -103,7 +113,17 @@ func lanzar_desde(origen: Vector3, direccion_frente: Vector3):
 	_aplicar_estado_fisico(EstadoCaja.SONANDO)
 	var impulso: Vector3 = direccion * fuerza_lanzamiento + Vector3.UP * impulso_arriba
 	apply_central_impulse(impulso)
+	# Giro al lanzarla (rotación realista en el aire).
+	angular_velocity = Vector3(randf_range(-6.0, 6.0), randf_range(-4.0, 4.0), randf_range(-6.0, 6.0))
 	return true
+
+# Al rebotar contra el suelo/pared conserva parte del giro y del impulso.
+func _al_chocar(_body: Node) -> void:
+	if estado_caja != EstadoCaja.SONANDO:
+		return
+	var choque: float = linear_velocity.length()
+	if choque > 2.0:
+		angular_velocity += Vector3(randf_range(-2.5, 2.5), randf_range(-1.5, 1.5), randf_range(-2.5, 2.5))
 
 func recibir_dano_criatura(cantidad: float):
 	if estado_caja != EstadoCaja.SONANDO:
@@ -178,8 +198,8 @@ func _aplicar_estado_fisico(nuevo_estado: EstadoCaja):
 			freeze = false
 			collision_layer = 1
 			collision_mask = 1
-			linear_damp = 0.4
-			angular_damp = 0.4
+			linear_damp = 0.08
+			angular_damp = 0.12
 		EstadoCaja.DESTRUIDA, EstadoCaja.LISTA_PARA_RECOGER:
 			visible = true
 			freeze = false
@@ -280,7 +300,8 @@ func _crear_modelo() -> void:
 
 	_manivela = Node3D.new()
 	_manivela.name = "Manivela"
-	_manivela.position = Vector3(0.38, 0.0, 0.02)
+	# Del lado izquierdo de la caja para que quede a la vista.
+	_manivela.position = Vector3(-0.38, 0.0, 0.02)
 	var eje := CylinderMesh.new()
 	eje.top_radius = 0.022
 	eje.bottom_radius = 0.022
@@ -289,7 +310,7 @@ func _crear_modelo() -> void:
 	var pomo := SphereMesh.new()
 	pomo.radius = 0.045
 	pomo.height = 0.09
-	_manivela.add_child(_nueva_malla("PomoManivela", pomo, laton, Vector3(0.08, 0.04, 0)))
+	_manivela.add_child(_nueva_malla("PomoManivela", pomo, laton, Vector3(-0.08, 0.04, 0)))
 	_modelo.add_child(_manivela)
 
 func _actualizar_modelo(delta: float) -> void:

@@ -120,3 +120,7 @@ Fecha de este log: 2026-12-05 (sesión de trabajo en Codex/OpenCode)
 - Casilleros extra mejorados (colision/mesh). Puerta muestra mensaje si falta elegir objeto. Hint de escondite cercano. Guardado/carga ampliado (objeto/evento/fusible).
 - Validado headless sin errores.
 
+
+## 2026-12-05 16:57:35 - Caja musical en mano
+- mundo_principal.gd: modelo en mano igual al lanzable (duplicado de ModeloCaja), con manivela animada al recargar y tapa entreabierta; se mantiene abajo y sube al cargar (como la linterna). Backup rotado.
+
