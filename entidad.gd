@@ -94,6 +94,38 @@ func _ready():
 	if sensor:
 		sensor.deteccion_visual_cambiada.connect(_al_cambiar_vision)
 		sensor.ruido_detectado.connect(_al_detectar_ruido)
+	call_deferred("_ajustar_extremidades")
+
+func _ajustar_extremidades() -> void:
+	var forma: Node3D = get_node_or_null("FormaEnemigo") as Node3D
+	if forma == null:
+		return
+	_agregar_articulaciones(forma)
+
+func _agregar_articulaciones(forma: Node3D) -> void:
+	if forma.get_node_or_null("HombroIzq") != null:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.05, 0.05, 0.06, 1)
+	mat.roughness = 0.9
+	# Posiciones basadas en el modelo procedural de mundo_principal.gd
+	var joints := {
+		"HombroIzq": Vector3(-0.38, 1.42, -0.28),
+		"HombroDer": Vector3(0.38, 1.42, -0.28),
+		"CaderaIzq": Vector3(-0.16, 0.05, -0.04),
+		"CaderaDer": Vector3(0.16, 0.05, -0.04),
+		"Cuello": Vector3(0.0, 1.72, -0.42),
+	}
+	for k in joints.keys():
+		var mi := MeshInstance3D.new()
+		mi.name = k
+		var sm := SphereMesh.new()
+		sm.radius = 0.11
+		sm.height = 0.22
+		mi.mesh = sm
+		mi.position = joints[k]
+		mi.material_override = mat
+		forma.add_child(mi)
 
 # Permite al gestor de sala convertir este nodo en la criatura sorteada.
 # 0=Guardia, 1=Tímido, 2=Ciego, 3=Sordo, 4=Espectro (gestor_sala.TipoCriatura).
@@ -165,7 +197,7 @@ func _physics_process(delta):
 				_tiempo_registro_restante -= delta
 				if escondite_objetivo == null or not is_instance_valid(escondite_objetivo) or _tiempo_registro_restante <= 0.0:
 					_cancelar_registro_escondite()
-				elif global_position.distance_to(escondite_objetivo.global_position) <= distancia_registro_escondite:
+				elif global_position.distance_to(escondite_objetivo.global_position) <= maxf(distancia_registro_escondite, 3.2):
 					var escondite_encontrado: Node3D = escondite_objetivo
 					_cancelar_registro_escondite()
 					objetivo_posicion = posicion_jugador
@@ -570,6 +602,18 @@ func actualizar_datos_jugador(pos_jugador: Vector3, velocidad_jugador: float):
 
 	if estado_actual == Estado.PERSIGUIENDO:
 		objetivo_posicion = pos_jugador
+
+	# Ciego: si el jugador está muy cerca, lo detecta por sonido/contacto y ataca.
+	# (Sordo también se beneficia de detección cercana.)
+	if (es_ciego or es_sordo) and estado_actual != Estado.PERSIGUIENDO:
+		var d_cerca := global_position.distance_to(pos_jugador)
+		var rango_cerca := 2.8 if es_ciego else 2.2
+		if d_cerca <= rango_cerca:
+			caja_objetivo = null
+			_cancelar_registro_escondite()
+			objetivo_posicion = pos_jugador
+			jugador_visto = true
+			estado_actual = Estado.PERSIGUIENDO
 
 	if sensor:
 		var frente: Vector3 = -global_transform.basis.z

@@ -1,13 +1,12 @@
 # Nodo: Node3D (Pista escaneable con el visor)
-# Es una "señal residual" flotante. Con el visor abierto (Q) y apuntándola,
-# el porcentaje sube y al 100% localiza un terminal señuelo reparable.
+# Ahora es una frase/nota ilegible en la pared: hay que buscarla y escanearla.
 extends Node3D
 
 signal pista_completada(indice_senuelo: int, texto_pista: String)
 
 @export var indice_senuelo: int = 1
 @export var texto_pista: String = "REGISTRO DE MANTENIMIENTO"
-@export var color_pista: Color = Color(0.35, 0.85, 1.0, 1.0)
+@export var color_pista: Color = Color(0.7, 0.68, 0.62, 1.0)
 @export var velocidad_escaneo: float = 25.0
 @export var rango_escaneo: float = 12.0
 
@@ -21,6 +20,7 @@ var _anillo: MeshInstance3D = null
 var _luz: OmniLight3D = null
 var _tiempo: float = 0.0
 var _y_base: float = 0.0
+var _label: Label3D = null
 
 func _ready() -> void:
 	add_to_group("pistas_escaneables")
@@ -29,63 +29,50 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_tiempo += delta
-	# Flota y gira despacio: se lee como un objeto artificial, no como basura.
-	position.y = _y_base + sin(_tiempo * 1.5) * 0.05
-	if _malla:
-		_malla.rotation.y += delta * (2.4 if siendo_escaneada else 0.8)
-	if _anillo and _anillo.visible:
-		_anillo.rotation.z += delta * 0.6
-	if _luz and not completada:
-		_luz.light_energy = 0.55 + sin(_tiempo * 4.0) * 0.12
+	# Sin flotar/rotar como bola. Solo un leve "ruido" visual al escanear.
+	if siendo_escaneada and _label:
+		_label.modulate.a = 0.55 + sin(_tiempo * 18.0) * 0.1
+	elif _label and not completada:
+		_label.modulate.a = 0.38
 
 func _crear_visual() -> void:
+	# Placa/papel pegado a la pared
 	_malla = MeshInstance3D.new()
-	_malla.name = "Nucleo"
-	var esfera := SphereMesh.new()
-	esfera.radius = 0.14
-	esfera.height = 0.28
-	esfera.radial_segments = 8
-	esfera.rings = 4
-	_malla.mesh = esfera
-
+	_malla.name = "Placa"
+	var box := BoxMesh.new()
+	box.size = Vector3(0.75, 0.35, 0.02)
+	_malla.mesh = box
 	_material = StandardMaterial3D.new()
-	_material.albedo_color = color_pista
-	_material.emission_enabled = true
-	_material.emission = color_pista
-	_material.emission_energy_multiplier = 1.6
-	_material.roughness = 0.35
+	_material.albedo_color = Color(0.42, 0.39, 0.34, 0.9)
+	_material.roughness = 1.0
 	_malla.material_override = _material
 	add_child(_malla)
 
-	# Anillo exterior: ayuda a distinguir la pista de un simple adorno.
-	_anillo = MeshInstance3D.new()
-	_anillo.name = "Anillo"
-	var toro := TorusMesh.new()
-	toro.inner_radius = 0.23
-	toro.outer_radius = 0.27
-	toro.rings = 12
-	toro.ring_segments = 8
-	_anillo.mesh = toro
-	_anillo.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	var mat_anillo := StandardMaterial3D.new()
-	mat_anillo.albedo_color = Color(color_pista.r, color_pista.g, color_pista.b, 0.55)
-	mat_anillo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat_anillo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat_anillo.emission_enabled = true
-	mat_anillo.emission = color_pista
-	mat_anillo.emission_energy_multiplier = 1.2
-	_anillo.material_override = mat_anillo
-	add_child(_anillo)
+	_label = Label3D.new()
+	_label.name = "TextoIlegible"
+	_label.text = _texto_ilegible(texto_pista)
+	_label.position = Vector3(0, 0, 0.02)
+	_label.font_size = 18
+	_label.modulate = Color(0.15, 0.12, 0.1, 0.38)
+	_label.outline_modulate = Color(0,0,0,0)
+	_label.width = 120.0
+	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_label)
 
-	# Luz muy corta: se ve en la oscuridad sin iluminar la sala entera.
-	_luz = OmniLight3D.new()
-	_luz.name = "LuzPista"
-	_luz.light_color = color_pista
-	_luz.light_energy = 0.6
-	_luz.omni_range = 2.6
-	_luz.omni_attenuation = 1.8
-	_luz.shadow_enabled = false
-	add_child(_luz)
+	# Sin luz llamativa (hay que buscarla). Solo una ayuda minima casi nula.
+	_luz = null
+	_anillo = null
+
+func _texto_ilegible(base: String) -> String:
+	var letras := "xX/\\|-=~#%?*"
+	var out := ""
+	var n := maxi(10, base.length())
+	for i in range(n):
+		if i % 6 == 5:
+			out += " "
+		else:
+			out += letras[randi() % letras.length()]
+	return out
 
 func escanear(delta: float) -> void:
 	if completada:
@@ -111,19 +98,12 @@ func _aplicar_estado_visual() -> void:
 	if _material == null:
 		return
 	if completada:
-		_material.albedo_color = Color(0.35, 1.0, 0.5, 1.0)
-		_material.emission = Color(0.25, 1.0, 0.45, 1.0)
-		_material.emission_energy_multiplier = 0.8
-		if _anillo:
-			_anillo.visible = false
-		if _luz:
-			_luz.light_color = Color(0.3, 1.0, 0.5, 1.0)
-			_luz.light_energy = 0.25
+		_material.albedo_color = Color(0.3, 0.45, 0.35, 1.0)
+		if _label:
+			_label.text = texto_pista
+			_label.modulate = Color(0.75, 1.0, 0.8, 0.9)
 	else:
 		var t: float = clampf(progreso / 100.0, 0.0, 1.0)
-		_material.emission_energy_multiplier = 1.2 + t * 2.0
-		if _anillo:
-			_anillo.visible = true
-		if _luz:
-			_luz.light_color = color_pista
-			_luz.light_energy = 0.55 + t * 0.8
+		_material.albedo_color = Color(0.42 + t*0.1, 0.39, 0.34, 0.9)
+		if _label:
+			_label.modulate = Color(0.2, 0.18, 0.15, 0.35 + t * 0.25)

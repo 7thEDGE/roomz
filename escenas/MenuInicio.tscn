@@ -51,7 +51,7 @@ theme_override_constants/separation = 14
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.85, 0.3, 1)
 theme_override_font_sizes/font_size = 48
-text = "PROTOTIPO 0"
+text = "R00MZ"
 horizontal_alignment = 1
 
 [node name="BtnJugar" type="Button" parent="ContenedorMenu/CenterContainer/VBoxContainer" unique_id=2056442708]

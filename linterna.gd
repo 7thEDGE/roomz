@@ -9,7 +9,8 @@ signal luz_apuntando_criatura(criatura: Node, en_cara: bool)
 @export var angulo_haz_deg: float = 35.0
 @export var angulo_cara_deg: float = 14.0
 @export var duracion_stun: float = 4.0
-@export var duracion_cooldown: float = 30.0
+@export var duracion_cooldown: float = 50.0
+@export var tiempo_para_cegar: float = 1.2
 
 const ENERGIA_NORMAL: float = 14.0
 # Brillo reducido mientras se recarga; vuelve a ENERGIA_NORMAL al estar lista.
@@ -21,6 +22,7 @@ var linterna_encendida: bool = false
 var tiempo_cooldown_restante: float = 0.0
 var _tiempo_parpadeo: float = 0.0
 var _snd_click: AudioStreamPlayer = null
+var _tiempo_apuntando_ojos: float = 0.0
 
 func _ready():
 	visible = false
@@ -102,15 +104,22 @@ func evaluar_iluminacion_criatura(criatura: Node3D):
 		luz_apuntando_criatura.emit(criatura, false)
 		return
 
-	# El ciego no reacciona a la luz, y la linterna solo sirve si la criatura
-	# te está viendo en ese momento.
-	if criatura.get("es_ciego") == true or criatura.get("jugador_visto") != true:
+	# El ciego no reacciona a la luz.
+	if criatura.get("es_ciego") == true:
+		_tiempo_apuntando_ojos = maxf(0.0, _tiempo_apuntando_ojos - get_process_delta_time() * 2.0)
+		if criatura.has_method("recibir_molestia_luz"):
+			criatura.recibir_molestia_luz(false)
 		luz_apuntando_criatura.emit(criatura, false)
 		return
 
 	var origen_luz: Vector3 = global_position
 	var frente_luz: Vector3 = -global_transform.basis.z
 	var punto_cara: Vector3 = criatura.global_position + Vector3.UP * 2.2
+	var forma = criatura.get_node_or_null("FormaEnemigo")
+	if forma:
+		var cabeza = forma.get_node_or_null("Cabeza")
+		if cabeza:
+			punto_cara = (cabeza as Node3D).global_position
 
 	var hacia_cara: Vector3 = punto_cara - origen_luz
 	var distancia: float = hacia_cara.length()
@@ -126,12 +135,21 @@ func evaluar_iluminacion_criatura(criatura: Node3D):
 			criatura.recibir_estimulo_luz(origen_luz)
 
 	if angulo_deg <= angulo_cara_deg * 0.5 and tiempo_cooldown_restante <= 0.0:
-		if criatura.has_method("aplicar_stun"):
-			criatura.aplicar_stun(duracion_stun)
-			_tiempo_parpadeo = 1.2
-			tiempo_cooldown_restante = duracion_cooldown
-			criatura_stuneada.emit(criatura, duracion_stun)
-			cooldown_linterna_cambiado.emit(true, tiempo_cooldown_restante)
+		_tiempo_apuntando_ojos = minf(tiempo_para_cegar, _tiempo_apuntando_ojos + get_process_delta_time())
+		if criatura.has_method("recibir_molestia_luz"):
+			criatura.recibir_molestia_luz(true)
+		if _tiempo_apuntando_ojos >= tiempo_para_cegar:
+			if criatura.has_method("aplicar_stun"):
+				criatura.aplicar_stun(duracion_stun)
+				_tiempo_parpadeo = 1.2
+				tiempo_cooldown_restante = duracion_cooldown
+				criatura_stuneada.emit(criatura, duracion_stun)
+				cooldown_linterna_cambiado.emit(true, tiempo_cooldown_restante)
+				_tiempo_apuntando_ojos = 0.0
+	else:
+		_tiempo_apuntando_ojos = maxf(0.0, _tiempo_apuntando_ojos - get_process_delta_time() * 2.0)
+		if criatura != null and criatura.has_method("recibir_molestia_luz"):
+			criatura.recibir_molestia_luz(false)
 
 func reiniciar() -> void:
 	linterna_encendida = false
@@ -139,6 +157,7 @@ func reiniciar() -> void:
 	light_energy = ENERGIA_NORMAL
 	_actualizar_lente(false)
 	_tiempo_parpadeo = 0.0
+	_tiempo_apuntando_ojos = 0.0
 	tiempo_cooldown_restante = 0.0
 	cooldown_linterna_cambiado.emit(false, 0.0)
 	luz_apuntando_criatura.emit(null, false)

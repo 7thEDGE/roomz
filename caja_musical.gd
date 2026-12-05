@@ -11,7 +11,7 @@ signal carga_cambiada(cargada: bool)
 
 @export var fuerza_lanzamiento: float = 11.0
 @export var impulso_arriba: float = 3.5
-@export var radio_ruido: float = 16.0
+@export var radio_ruido: float = 45.0
 @export var carga_maxima: float = 3.0
 @export var duracion_sonido_minima: float = 2.0
 @export var duracion_sonido_maxima: float = 10.0
@@ -40,6 +40,10 @@ var _manivela: Node3D = null
 func _ready():
 	vida_actual = vida_maxima_caja
 	cargada = false
+	distancia_interaccion = 2.2
+	physics_material_override = PhysicsMaterial.new()
+	physics_material_override.bounce = 0.35
+	physics_material_override.friction = 0.8
 	_snd_musica = AudioStreamPlayer3D.new()
 	_snd_musica.stream = _crear_musica_caja()
 	_snd_musica.unit_size = 8.0
@@ -108,6 +112,9 @@ func recibir_dano_criatura(cantidad: float):
 	vida_actual = maxf(0.0, vida_actual - cantidad)
 	if vida_actual <= 0.0:
 		_aplicar_estado_fisico(EstadoCaja.DESTRUIDA)
+		# Pequeño golpe fisico al ser destruida
+		apply_impulse(Vector3(randf_range(-1.5, 1.5), 2.0, randf_range(-1.5, 1.5)))
+		angular_velocity = Vector3(randf_range(-6,6), randf_range(-6,6), randf_range(-6,6))
 		caja_destruida.emit(global_position)
 
 func actualizar_jugador(pos_jugador: Vector3):
@@ -125,13 +132,8 @@ func _process(delta):
 				_aplicar_estado_fisico(EstadoCaja.LISTA_PARA_RECOGER)
 
 		EstadoCaja.DESTRUIDA:
-			if jugador_cerca and Input.is_action_pressed("interactuar"):
-				progreso_reparacion = minf(100.0, progreso_reparacion + velocidad_reparacion * delta)
-				if progreso_reparacion >= 100.0:
-					vida_actual = vida_maxima_caja
-					progreso_reparacion = 0.0
-					_aplicar_estado_fisico(EstadoCaja.LISTA_PARA_RECOGER)
-					caja_reparada.emit()
+			# Se puede recoger directamente (tambien desde mundo_principal).
+			pass
 
 		EstadoCaja.LISTA_PARA_RECOGER:
 			if jugador_cerca and Input.is_action_just_pressed("interactuar"):
@@ -141,13 +143,13 @@ func _process(delta):
 # La recogida también se gestiona desde MundoPrincipal._unhandled_input para
 # que funcione aunque este _process aún no haya refrescado jugador_cerca.
 func puede_recoger() -> bool:
-	return estado_caja == EstadoCaja.LISTA_PARA_RECOGER
+	return estado_caja == EstadoCaja.SONANDO or estado_caja == EstadoCaja.LISTA_PARA_RECOGER or estado_caja == EstadoCaja.DESTRUIDA
 
 func puede_reparar() -> bool:
 	return estado_caja == EstadoCaja.DESTRUIDA
 
 func recoger_y_cargar():
-	if estado_caja != EstadoCaja.LISTA_PARA_RECOGER:
+	if not puede_recoger():
 		return
 	# Al recogerla hay que volver a cargarla manteniendo clic derecho.
 	cargada = false
@@ -155,6 +157,11 @@ func recoger_y_cargar():
 	tiempo_carga = 0.0
 	porcentaje_carga = 0.0
 	progreso_reparacion = 0.0
+	vida_actual = vida_maxima_caja
+	tiempo_restante_sonido = 0.0
+	_acumulador_ruido = 0.0
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
 	_aplicar_estado_fisico(EstadoCaja.EN_MANO)
 	caja_recogida.emit()
 
@@ -164,12 +171,22 @@ func _aplicar_estado_fisico(nuevo_estado: EstadoCaja):
 		EstadoCaja.EN_MANO:
 			visible = false
 			freeze = true
+			collision_layer = 0
+			collision_mask = 0
 		EstadoCaja.SONANDO:
 			visible = true
 			freeze = false
+			collision_layer = 1
+			collision_mask = 1
+			linear_damp = 0.4
+			angular_damp = 0.4
 		EstadoCaja.DESTRUIDA, EstadoCaja.LISTA_PARA_RECOGER:
 			visible = true
-			freeze = true
+			freeze = false
+			collision_layer = 1
+			collision_mask = 1
+			linear_damp = 1.0
+			angular_damp = 1.0
 	# La música suena mientras la caja está sonando; se apaga al destruirse o recogerse.
 	if _snd_musica:
 		if estado_caja == EstadoCaja.SONANDO:

@@ -21,6 +21,8 @@ var velocidad_jugador: float = 0.0
 var agachado: bool = false
 var temporizador_pasos: float = 0.0
 var _snd_entidad: AudioStreamPlayer = null
+var _tipo_entidad: int = 0
+var _entidad_revelada: bool = false
 
 func _ready():
 	# Mientras no haya archivos de audio asignados, no intentar reproducir:
@@ -79,6 +81,11 @@ func _actualizar_pasos(_delta: float):
 
 func establecer_persecucion(activa: bool):
 	en_persecucion = activa
+	if player_persecucion and player_persecucion.stream == null:
+		player_persecucion.stream = _crear_musica_persecucion(_tipo_entidad, _entidad_revelada)
+		player_persecucion.play()
+	elif player_persecucion and activa and not player_persecucion.playing:
+		player_persecucion.play()
 
 func actualizar_visor_audio(activo: bool, estatica: float, revelando: bool = false):
 	visor_activo = activo
@@ -129,6 +136,56 @@ func _crear_paso_entidad() -> AudioStreamWAV:
 	wav.data = data
 	return wav
 
+func configurar_tipo_entidad(tipo: int, revelada: bool) -> void:
+	if _tipo_entidad == tipo and _entidad_revelada == revelada and player_persecucion and player_persecucion.stream != null:
+		return
+	_tipo_entidad = tipo
+	_entidad_revelada = revelada
+	if player_persecucion:
+		var debe_sonar := en_persecucion
+		player_persecucion.stream = _crear_musica_persecucion(_tipo_entidad, _entidad_revelada)
+		if debe_sonar:
+			player_persecucion.play()
+
+func _crear_musica_persecucion(tipo: int, revelada: bool) -> AudioStreamWAV:
+	var rate := 22050
+	var dur := 2.0
+	var frames := int(rate * dur)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var base := 48.0
+	var pulse := 2.0
+	if revelada:
+		match tipo:
+			0: base = 42.0; pulse = 2.5 # espectro
+			1: base = 55.0; pulse = 3.5 # guardian
+			2: base = 38.0; pulse = 1.8 # ciego
+			3: base = 62.0; pulse = 4.0 # sordo
+			4: base = 70.0; pulse = 2.2 # timido
+	else:
+		base = 50.0
+		pulse = 2.8
+	for i in range(frames):
+		var t := float(i) / rate
+		var env := 0.55 + 0.45 * sin(TAU * pulse * t)
+		var tone := sin(TAU * base * t) * 0.18
+		tone += sin(TAU * base * 1.5 * t) * 0.06
+		var hit := 0.0
+		var beat_pos := fmod(t * pulse, 1.0)
+		if beat_pos < 0.06:
+			hit = (1.0 - beat_pos / 0.06) * 0.25
+		var noise := randf_range(-1.0, 1.0) * 0.02
+		var val := int(clampf((tone * env + hit + noise), -1.0, 1.0) * 32767.0)
+		data.encode_s16(i * 2, val)
+	var st := AudioStreamWAV.new()
+	st.format = AudioStreamWAV.FORMAT_16_BITS
+	st.mix_rate = rate
+	st.stereo = false
+	st.data = data
+	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	st.loop_end = frames
+	return st
+
 func reiniciar() -> void:
 	en_persecucion = false
 	visor_activo = false
@@ -137,5 +194,7 @@ func reiniciar() -> void:
 	velocidad_jugador = 0.0
 	agachado = false
 	temporizador_pasos = 0.0
+	_tipo_entidad = 0
+	_entidad_revelada = false
 	if _snd_entidad:
 		_snd_entidad.stop()

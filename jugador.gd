@@ -43,10 +43,21 @@ var _visor_activo: bool = false
 # Head bob / sacudida de cabeza
 var _bob_t: float = 0.0
 var _bob_activo: bool = false
+var _shake_golpe_t: float = 0.0
+var _shake_golpe_fuerza: float = 0.0
+var _knockback: Vector3 = Vector3.ZERO
+# Modelo humanoide procedural
+var _humano: Node3D = null
+var _brazo_izq: Node3D = null
+var _brazo_der: Node3D = null
+var _pierna_izq: Node3D = null
+var _pierna_der: Node3D = null
+var _anim_paso: float = 0.0
 
 func _ready():
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_snd_golpe = AudioStreamPlayer.new()
+	_snd_golpe.bus = "SFX"
 	_snd_golpe.stream = _crear_golpe()
 	_snd_golpe.volume_db = -2.0
 	add_child(_snd_golpe)
@@ -60,6 +71,7 @@ func _ready():
 		_luz_propia.shadow_enabled = false
 		camara.add_child(_luz_propia)
 		configurar_luz_nocturna(false)
+	_construir_modelo_humanoide()
 
 func _unhandled_input(event):
 	# Mirar con el ratón también dentro del casillero: allí gira la cámara en
@@ -80,9 +92,8 @@ func _unhandled_input(event):
 func _physics_process(delta):
 	if oculto:
 		velocity = Vector3.ZERO
-		# En tercera persona el cuerpo sí se ve (en primera persona se oculta al agacharse).
-		if modelo:
-			modelo.visible = true
+		# En tercera persona el cuerpo se ve.
+		_actualizar_animacion_humanoide(delta, false, 0.0)
 		return
 
 	# Red de seguridad: si cae fuera del mapa, vuelve al lobby.
@@ -95,18 +106,18 @@ func _physics_process(delta):
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
 
-	# Leer dirección de movimiento
+	# Leer direcci�n de movimiento
 	var input_dir: Vector2 = Input.get_vector("izquierda", "derecha", "adelante", "atras")
 	var direccion: Vector3 = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 
 	# Agacharse y correr (Stamina)
 	agachado_actual = Input.is_action_pressed("agacharse")
-	# Al agacharse el cuerpo se esconde de tu propia cámara en primera persona,
-	# para que no se vea la cápsula cruzando la vista.
-	if modelo:
-		modelo.visible = not agachado_actual
-	# Al usar la cámara solo se camina, aunque se mantenga Shift pulsado.
-	var quiere_correr: bool = Input.is_action_pressed("correr") and not agachado_actual and not _visor_activo and input_dir != Vector2.ZERO
+	# Cuerpo humanoide: en primera persona se renderiza solo sombra (evita clipping con camara).
+	_actualizar_visibilidad_humanoide()
+	# Al usar la camara o un objeto solo se camina (se puede usar mientras corres, pero limita a caminar).
+	# Mouse fisico para evitar falso positivo por drift de eje de gamepad en accion_principal.
+	var usando_objeto_o_camara: bool = _visor_activo or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var quiere_correr: bool = Input.is_action_pressed("correr") and not agachado_actual and not usando_objeto_o_camara and input_dir != Vector2.ZERO
 
 	var velocidad_actual: float = VEL_CAMINAR
 
@@ -116,11 +127,9 @@ func _physics_process(delta):
 	else:
 		cabeza.position.y = lerp(cabeza.position.y, ALTURA_PIE, delta * 10.0)
 
-	if quiere_correr and stamina_actual > 0.0:
+	if quiere_correr:
 		velocidad_actual = VEL_CORRER
-		stamina_actual = maxf(0.0, stamina_actual - GASTO_CORRER * delta)
-	else:
-		stamina_actual = minf(STAMINA_MAX, stamina_actual + RECUPERACION_STAMINA * delta)
+	# Stamina desactivada: correr no se corta.
 
 	# Aplicar velocidad horizontal
 	if input_dir != Vector2.ZERO:
@@ -130,8 +139,35 @@ func _physics_process(delta):
 		velocity.x = move_toward(velocity.x, 0.0, velocidad_actual)
 		velocity.z = move_toward(velocity.z, 0.0, velocidad_actual)
 
+	# Empujón por golpe (decay)
+	if _knockback.length() > 0.05:
+		velocity.x += _knockback.x
+		velocity.z += _knockback.z
+		_knockback = _knockback.move_toward(Vector3.ZERO, delta * 18.0)
+	else:
+		_knockback = Vector3.ZERO
+
 	move_and_slide()
+	# Mirar con stick derecho del mando
+	_aplicar_mirada_mando(delta)
 	_actualizar_head_bob(delta, input_dir != Vector2.ZERO, velocidad_actual)
+	_actualizar_animacion_humanoide(delta, input_dir != Vector2.ZERO, velocidad_actual)
+
+func _aplicar_mirada_mando(delta: float) -> void:
+	if oculto:
+		return
+	var x := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
+	var y := Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)
+	if absf(x) < 0.18: x = 0.0
+	if absf(y) < 0.18: y = 0.0
+	if x == 0.0 and y == 0.0:
+		return
+	var sens := 2.2
+	if typeof(GestorAjustes) != TYPE_NIL and "sensibilidad_mando" in GestorAjustes:
+		sens *= float(GestorAjustes.sensibilidad_mando)
+	rotate_y(-x * sens * delta)
+	cabeza.rotate_x(-y * sens * delta)
+	cabeza.rotation.x = clamp(cabeza.rotation.x, deg_to_rad(-85), deg_to_rad(85))
 
 func _actualizar_head_bob(delta: float, moviendose: bool, velocidad_actual: float) -> void:
 	if camara == null or oculto:
@@ -140,11 +176,11 @@ func _actualizar_head_bob(delta: float, moviendose: bool, velocidad_actual: floa
 	if _tween_escondite and _tween_escondite.is_running():
 		return
 	var objetivo := _cam_pos_normal
-	if moviendose and is_on_floor():
+	var corriendo: bool = moviendose and is_on_floor() and velocidad_actual >= (VEL_CORRER - 0.1)
+	if corriendo:
 		var velocidad_factor: float = clampf(velocidad_actual / VEL_CORRER, 0.4, 1.2)
-		var corriendo: bool = velocidad_actual >= (VEL_CORRER - 0.1)
-		var mult: float = 1.8 if corriendo else 1.0
-		_bob_t += delta * (5.5 + velocidad_factor * 4.5) * (1.25 if corriendo else 1.0)
+		var mult: float = 1.8
+		_bob_t += delta * (5.5 + velocidad_factor * 4.5) * 1.25
 		var bob_y := sin(_bob_t * 2.0) * 0.035 * velocidad_factor * mult
 		var bob_x := cos(_bob_t) * 0.02 * velocidad_factor * mult
 		var bob_roll := sin(_bob_t) * 0.015 * velocidad_factor * mult
@@ -154,6 +190,158 @@ func _actualizar_head_bob(delta: float, moviendose: bool, velocidad_actual: floa
 		_bob_t = lerpf(_bob_t, 0.0, delta * 4.0)
 		camara.rotation = camara.rotation.lerp(_cam_rot_normal, delta * 8.0)
 	camara.position = camara.position.lerp(objetivo, delta * 8.0)
+	# Sacudida fuerte por golpe
+	if _shake_golpe_t > 0.0:
+		_shake_golpe_t = maxf(0.0, _shake_golpe_t - delta)
+		var k := _shake_golpe_t / 0.35
+		var s := _shake_golpe_fuerza * k
+		camara.position += Vector3(randf_range(-s, s), randf_range(-s * 0.6, s * 0.6), 0.0)
+		camara.rotation += Vector3(randf_range(-s, s), randf_range(-s * 0.4, s * 0.4), randf_range(-s, s))
+
+func _mat_hum(color: Color, rug: float = 0.8, met: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rug
+	m.metallic = met
+	return m
+
+func _box_hum(nombre: String, tam: Vector3, pos: Vector3, mat: Material, padre: Node3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = nombre
+	var bm := BoxMesh.new()
+	bm.size = tam
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	padre.add_child(mi)
+	return mi
+
+func _construir_modelo_humanoide() -> void:
+	if _humano != null:
+		return
+	# Ocultar capsula original
+	if modelo:
+		modelo.visible = false
+		modelo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	_humano = Node3D.new()
+	_humano.name = "ModeloHumanoide"
+	add_child(_humano)
+
+	var piel := _mat_hum(Color(0.86, 0.72, 0.62, 1.0), 0.7)
+	var camisa := _mat_hum(Color(0.18, 0.35, 0.28, 1.0), 0.95) # hoodie/tee verde oscuro
+	var pantalon := _mat_hum(Color(0.18, 0.24, 0.42, 1.0), 0.9) # jean
+	var zapato := _mat_hum(Color(0.88, 0.88, 0.86, 1.0), 0.6)
+	var suela := _mat_hum(Color(0.2, 0.2, 0.2, 1.0), 0.9)
+	var pelo := _mat_hum(Color(0.12, 0.09, 0.07, 1.0), 0.95)
+
+	# Torso
+	_box_hum("Torso", Vector3(0.38, 0.45, 0.2), Vector3(0, 1.05, 0), camisa, _humano)
+	# Cuello
+	_box_hum("Cuello", Vector3(0.12, 0.1, 0.12), Vector3(0, 1.32, 0), piel, _humano)
+	# Cabeza
+	_box_hum("CabezaMesh", Vector3(0.24, 0.26, 0.24), Vector3(0, 1.5, 0), piel, _humano)
+	_box_hum("Pelo", Vector3(0.26, 0.1, 0.26), Vector3(0, 1.62, 0), pelo, _humano)
+	# Ojos simples
+	_box_hum("OjoI", Vector3(0.04, 0.03, 0.01), Vector3(-0.05, 1.5, -0.125), _mat_hum(Color(0.1,0.1,0.1),0.4), _humano)
+	_box_hum("OjoD", Vector3(0.04, 0.03, 0.01), Vector3(0.05, 1.5, -0.125), _mat_hum(Color(0.1,0.1,0.1),0.4), _humano)
+
+	# Cintura/cadera
+	_box_hum("Cadera", Vector3(0.36, 0.18, 0.2), Vector3(0, 0.78, 0), pantalon, _humano)
+
+	# Brazos con pivote
+	_brazo_izq = Node3D.new()
+	_brazo_izq.name = "BrazoIzq"
+	_brazo_izq.position = Vector3(-0.24, 1.22, 0)
+	_humano.add_child(_brazo_izq)
+	_box_hum("BrazoIzqM", Vector3(0.12, 0.34, 0.12), Vector3(0, -0.17, 0), camisa, _brazo_izq)
+	_box_hum("ManoIzq", Vector3(0.1, 0.1, 0.1), Vector3(0, -0.38, 0), piel, _brazo_izq)
+
+	_brazo_der = Node3D.new()
+	_brazo_der.name = "BrazoDer"
+	_brazo_der.position = Vector3(0.24, 1.22, 0)
+	_humano.add_child(_brazo_der)
+	_box_hum("BrazoDerM", Vector3(0.12, 0.34, 0.12), Vector3(0, -0.17, 0), camisa, _brazo_der)
+	_box_hum("ManoDer", Vector3(0.1, 0.1, 0.1), Vector3(0, -0.38, 0), piel, _brazo_der)
+
+	# Piernas con pivote
+	_pierna_izq = Node3D.new()
+	_pierna_izq.name = "PiernaIzq"
+	_pierna_izq.position = Vector3(-0.1, 0.68, 0)
+	_humano.add_child(_pierna_izq)
+	_box_hum("PiernaIzqM", Vector3(0.14, 0.34, 0.14), Vector3(0, -0.17, 0), pantalon, _pierna_izq)
+	_box_hum("PieIzq", Vector3(0.15, 0.1, 0.24), Vector3(0, -0.39, -0.03), zapato, _pierna_izq)
+	_box_hum("SuelaIzq", Vector3(0.16, 0.03, 0.25), Vector3(0, -0.45, -0.03), suela, _pierna_izq)
+
+	_pierna_der = Node3D.new()
+	_pierna_der.name = "PiernaDer"
+	_pierna_der.position = Vector3(0.1, 0.68, 0)
+	_humano.add_child(_pierna_der)
+	_box_hum("PiernaDerM", Vector3(0.14, 0.34, 0.14), Vector3(0, -0.17, 0), pantalon, _pierna_der)
+	_box_hum("PieDer", Vector3(0.15, 0.1, 0.24), Vector3(0, -0.39, -0.03), zapato, _pierna_der)
+	_box_hum("SuelaDer", Vector3(0.16, 0.03, 0.25), Vector3(0, -0.45, -0.03), suela, _pierna_der)
+
+	_actualizar_visibilidad_humanoide()
+
+func _actualizar_visibilidad_humanoide() -> void:
+	if _humano == null:
+		return
+	# En primera persona ocultamos el cuerpo para no tapar la camara, pero deja sombra.
+	# En tercera persona (escondite) se ve completo.
+	var tercera := oculto and _en_tercera_persona
+	_humano.visible = true
+	for c in _humano.get_children():
+		_set_shadow_mode_recursivo(c, tercera)
+
+func _set_shadow_mode_recursivo(n: Node, visible_completo: bool) -> void:
+	if n is GeometryInstance3D:
+		var g := n as GeometryInstance3D
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# En primera persona no renderizamos el cuerpo (solo sombra) para no estorbar camara.
+		g.visible = visible_completo
+	for ch in n.get_children():
+		_set_shadow_mode_recursivo(ch, visible_completo)
+
+func _actualizar_animacion_humanoide(delta: float, moviendose: bool, velocidad_actual: float) -> void:
+	if _humano == null:
+		return
+	_actualizar_visibilidad_humanoide()
+	var objetivo_paso := 0.0
+	if moviendose and is_on_floor() and not oculto:
+		var freq := 6.0
+		if velocidad_actual >= (VEL_CORRER - 0.1):
+			freq = 10.0
+		elif velocidad_actual <= (VEL_AGACHADO + 0.2):
+			freq = 4.0
+		_anim_paso += delta * freq
+		objetivo_paso = 1.0
+	else:
+		_anim_paso = lerpf(_anim_paso, 0.0, delta * 5.0)
+
+	var swing := sin(_anim_paso) * 0.6 * objetivo_paso
+	var swing_correr := 1.0
+	if velocidad_actual >= (VEL_CORRER - 0.1):
+		swing_correr = 1.35
+	elif velocidad_actual <= (VEL_AGACHADO + 0.2):
+		swing_correr = 0.6
+	swing *= swing_correr
+
+	if _pierna_izq:
+		_pierna_izq.rotation.x = swing
+	if _pierna_der:
+		_pierna_der.rotation.x = -swing
+	if _brazo_izq:
+		_brazo_izq.rotation.x = -swing * 0.8
+	if _brazo_der:
+		_brazo_der.rotation.x = swing * 0.8
+
+	# ligera respiracion/idle
+	if not moviendose and not oculto:
+		var idle := sin(Time.get_ticks_msec() * 0.002) * 0.02
+		if _brazo_izq:
+			_brazo_izq.rotation.z = 0.08 + idle
+		if _brazo_der:
+			_brazo_der.rotation.z = -0.08 - idle
 
 func entrar_escondite(pos_destino: Vector3, _ocultar_cuerpo: bool, mirar_a: Vector3) -> void:
 	if oculto or _tween_escondite and _tween_escondite.is_running():
@@ -174,15 +362,15 @@ func entrar_escondite(pos_destino: Vector3, _ocultar_cuerpo: bool, mirar_a: Vect
 		_tween_escondite.kill()
 	_tween_escondite = create_tween()
 	_tween_escondite.set_parallel(true)
-	_tween_escondite.tween_property(self, "global_position", pos_destino, 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween_escondite.tween_property(self, "global_position", pos_destino, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	# Cámara en tercera persona: detrás y arriba, mirando al jugador.
 	if camara:
 		# Muy cerca del hombro, sin perder de vista el casillero.
-		_tween_escondite.tween_property(camara, "position", Vector3(0, 0.85, 1.25), 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		_tween_escondite.tween_property(camara, "rotation_degrees", Vector3(-8, 0, 0), 0.25).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween_escondite.tween_property(cabeza, "rotation:x", 0.0, 0.2)
-	_tween_escondite.tween_property(cabeza, "rotation:y", 0.0, 0.2)
-	_tween_escondite.tween_property(cabeza, "position:y", ALTURA_PIE, 0.2)
+		_tween_escondite.tween_property(camara, "position", Vector3(0, 0.85, 1.25), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_tween_escondite.tween_property(camara, "rotation_degrees", Vector3(-8, 0, 0), 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween_escondite.tween_property(cabeza, "rotation:x", 0.0, 0.1)
+	_tween_escondite.tween_property(cabeza, "rotation:y", 0.0, 0.1)
+	_tween_escondite.tween_property(cabeza, "position:y", ALTURA_PIE, 0.1)
 	_tween_escondite.set_parallel(false)
 	_tween_escondite.tween_callback(func():
 		if mirar_a != Vector3.ZERO:
@@ -257,6 +445,19 @@ func reiniciar() -> void:
 func configurar_camara(activa: bool) -> void:
 	_visor_activo = activa
 
+func recibir_impacto_golpe(origen: Vector3) -> void:
+	_shake_golpe_t = 0.35
+	_shake_golpe_fuerza = 0.12
+	var dir := global_position - origen
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		dir = -global_transform.basis.z
+	dir = dir.normalized()
+	var moviendo := Vector2(Input.get_axis("mover_izquierda", "mover_derecha"), Input.get_axis("mover_adelante", "mover_atras")).length() > 0.1
+	var corriendo := moviendo and Input.is_action_pressed("correr") and not agachado_actual
+	var fuerza := 6.5 if corriendo else (4.0 if moviendo else 1.8)
+	_knockback = dir * fuerza
+
 func reproducir_golpe() -> void:
 	if _snd_golpe == null:
 		return
@@ -278,10 +479,10 @@ func configurar_luz_nocturna(activa: bool) -> void:
 		# Luz personal tenue y cálida: permite orientarse sin iluminar como una lámpara.
 		# Sigue sin atraer a la criatura: nunca pasa por recibir_estimulo_luz().
 		_luz_propia.light_color = Color(1.0, 0.93, 0.82, 1)
-		_luz_propia.light_energy = 0.9
-		_luz_propia.light_indirect_energy = 0.5
-		_luz_propia.omni_range = 11.0
-		_luz_propia.omni_attenuation = 1.6
+		_luz_propia.light_energy = 1.2
+		_luz_propia.light_indirect_energy = 0.6
+		_luz_propia.omni_range = 14.0
+		_luz_propia.omni_attenuation = 1.5
 
 func _crear_golpe() -> AudioStreamWAV:
 	# Golpe seco generado por código: un tono bajo que cae y un poco de ruido.

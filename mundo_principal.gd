@@ -45,6 +45,7 @@ var _mesa_items: Array = []
 
 # Episodios / puntos de control
 var _checkpoint_pos: Vector3 = POSICION_EXTERIOR
+var _salas_sobrevividas: int = 0
 var _sala_completada: bool = false
 var _cargando_caja: bool = false
 var _barra_caja: ProgressBar = null
@@ -101,7 +102,49 @@ var _vigneta_sangre: ColorRect = null
 var _particulas_sangre: CPUParticles2D = null
 var _tiempo_sangre: float = 0.0
 
+# Instrucciones lobby (una sola vez)
+var _nota_lobby_leida: bool = false
+var _nota_lobby_node: Node3D = null
+var _nota_lobby_label: Label3D = null
+var _nota_leyendo_progreso: float = 0.0
+var _barra_leer_nota: ProgressBar = null
+var _lbl_leer_nota: Label = null
+var _nota_quemandose: bool = false
+var _nota_papel_mesh: MeshInstance3D = null
+var _osciloscopio: Line2D = null
+var _tiempo_osciloscopio: float = 0.0
+var _lbl_escapa: Label = null
+var _tiempo_msg_escapa: float = 0.0
+
+# Objetivo alternativo / eventos / pistas (mejoras)
+var _evento_ronda: String = ""
+var _requiere_fusible: bool = false
+var _fusible_recogido: bool = false
+var _nodo_fusible: Node3D = null
+var _lbl_pista_criatura: Label3D = null
+var _tension_audio_t: float = 0.0
+var _tiempo_luces_alerta: float = 0.0
+
+# HUD personaje (animación simple)
+var _hud_persona: Control = null
+var _hud_p_head: ColorRect = null
+var _hud_p_body: ColorRect = null
+var _hud_p_arm_l: ColorRect = null
+var _hud_p_arm_r: ColorRect = null
+var _hud_p_leg_l: ColorRect = null
+var _hud_p_leg_r: ColorRect = null
+var _hud_p_t: float = 0.0
+
 func _ready():
+	Engine.physics_ticks_per_second = 60
+	# FPS límite se aplica desde GestorGraficos (autoload)
+	if typeof(GestorGraficos) != TYPE_NIL and GestorGraficos.has_method("obtener_limite_fps"):
+		Engine.max_fps = int(GestorGraficos.obtener_limite_fps())
+	call_deferred("_crear_nota_instrucciones")
+	call_deferred("_crear_osciloscopio")
+	call_deferred("_cargar_partida_si_corresponde")
+	call_deferred("_configurar_reflejos_sala")
+	call_deferred("_normalizar_layout_hud")
 	# Los grupos se asignan aquí (no se serializan de forma fiable desde el editor).
 	if jugador and not jugador.is_in_group("jugador"):
 		jugador.add_to_group("jugador")
@@ -149,6 +192,7 @@ func _ready():
 	_preparar_cruceta()
 	_preparar_hud_pista()
 	_preparar_pistas()
+	_preparar_hud_personaje()
 	_actualizar_hud_objetivos()
 	_preparar_efecto_sangre()
 	_preparar_malla_enemigo()
@@ -163,8 +207,14 @@ func _preparar_barra_caja() -> void:
 	fondo.name = "FondoHUD"
 	fondo.color = Color(0.02, 0.03, 0.03, 0.32)
 	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fondo.position = Vector2(8, 8)
-	fondo.size = Vector2(340, 138)
+	fondo.anchor_left = 0.0
+	fondo.anchor_top = 0.0
+	fondo.anchor_right = 0.0
+	fondo.anchor_bottom = 0.0
+	fondo.offset_left = 8.0
+	fondo.offset_top = 8.0
+	fondo.offset_right = 320.0
+	fondo.offset_bottom = 150.0
 	hud.add_child(fondo)
 	hud.move_child(fondo, 0)
 
@@ -174,6 +224,14 @@ func _preparar_barra_caja() -> void:
 	_barra_caja.max_value = 100.0
 	_barra_caja.value = 0.0
 	_barra_caja.visible = false
+	_barra_caja.anchor_left = 0.5
+	_barra_caja.anchor_top = 1.0
+	_barra_caja.anchor_right = 0.5
+	_barra_caja.anchor_bottom = 1.0
+	_barra_caja.offset_left = -120.0
+	_barra_caja.offset_top = -120.0
+	_barra_caja.offset_right = 120.0
+	_barra_caja.offset_bottom = -100.0
 	hud.add_child(_barra_caja)
 
 	# Objetivos del puzzle: abajo a la izquierda. Incluye terminales, señuelos
@@ -893,6 +951,7 @@ func _al_iniciar_sala(_numero: int, opciones: Array, criatura: int, tiempo: floa
 			visor.reiniciar_escaneo()
 	# El contador arranca en cuanto empieza la sala (lo emite el gestor).
 	_al_actualizar_tiempo(tiempo)
+	_aplicar_evento_ronda()
 
 func _al_actualizar_tiempo(segundos_restantes: float) -> void:
 	if lbl_tiempo == null:
@@ -1290,8 +1349,108 @@ func _al_reparar_senuelo(nombre_nodo: String) -> void:
 		_tiempo_mensaje_pista = 4.0
 	_actualizar_hud_pista(0.0)
 
+func _actualizar_pista_criatura() -> void:
+	var sala = _sala_actual()
+	if sala == null:
+		return
+	if _lbl_pista_criatura == null or not is_instance_valid(_lbl_pista_criatura):
+		_lbl_pista_criatura = Label3D.new()
+		_lbl_pista_criatura.name = "PistaCriatura"
+		_lbl_pista_criatura.position = Vector3(-4.8, 1.2, 23.5)
+		_lbl_pista_criatura.rotation_degrees = Vector3(0, 90, 0)
+		_lbl_pista_criatura.font_size = 28
+		_lbl_pista_criatura.modulate = Color(0.7, 0.15, 0.15, 0.9)
+		_lbl_pista_criatura.outline_modulate = Color(0,0,0,1)
+		sala.add_child(_lbl_pista_criatura)
+	var tipo := int(gestor_sala.criatura_actual) if gestor_sala else -1
+	var txt := "PISTA: escucha... observa..."
+	match tipo:
+		0: txt = "PISTA: EL GUARDIA REVISA ESCONDITES\nNo te quedes mucho."
+		1: txt = "PISTA: EL TIMIDO HUYE DEL RUIDO\nLa caja musical lo asusta."
+		2: txt = "PISTA: EL CIEGO CAZA POR SONIDO\nCamina despacio."
+		3: txt = "PISTA: EL SORDO NO OYE\nTe detecta por la vista."
+		4: txt = "PISTA: EL ESPECTRO SE DESFASE\nNo confíes en dónde lo viste."
+	_lbl_pista_criatura.text = txt
+
+func _limpiar_fusible() -> void:
+	if _nodo_fusible and is_instance_valid(_nodo_fusible):
+		_nodo_fusible.queue_free()
+	_nodo_fusible = null
+
+func _spawn_fusible() -> void:
+	_limpiar_fusible()
+	var sala = _sala_actual()
+	if sala == null:
+		return
+	var n := Node3D.new()
+	n.name = "FusibleEvento"
+	n.position = Vector3(randf_range(-20,20), 0.5, randf_range(-55,-10))
+	sala.add_child(n)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = Vector3(0.2,0.1,0.35)
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.9,0.7,0.2,1)
+	m.emission_enabled = true
+	m.emission = Color(1.0,0.7,0.2,1)
+	m.emission_energy_multiplier = 2.0
+	mi.material_override = m
+	n.add_child(mi)
+	_nodo_fusible = n
+
+func _actualizar_fusible() -> void:
+	if not _requiere_fusible or _fusible_recogido or _nodo_fusible == null or not is_instance_valid(_nodo_fusible):
+		return
+	if jugador == null:
+		return
+	if jugador.global_position.distance_to(_nodo_fusible.global_position) < 2.0:
+		_mostrar_mensaje_puerta("[E] Recoger fusible")
+		if Input.is_action_just_pressed("interactuar"):
+			_fusible_recogido = true
+			_nodo_fusible.visible = false
+			_mensaje_pista = "FUSIBLE RECOGIDO · ya puedes activar la salida"
+			_tiempo_mensaje_pista = 4.0
+
+func _disparar_evento_tv() -> void:
+	var sala = _sala_actual()
+	if sala == null:
+		return
+	# atraer criatura a un punto aleatorio (simula TV/ruido)
+	if enemigo and enemigo.has_method("recibir_estimulo_ruido") and jugador:
+		var pos: Vector3 = jugador.global_position + Vector3(randf_range(-18,18), 0, randf_range(-18,18))
+		enemigo.recibir_estimulo_ruido(pos, null)
+
+func _aplicar_evento_ronda() -> void:
+	_evento_ronda = ["luces", "ruido", "tv", "fusible"][randi() % 4]
+	_requiere_fusible = false
+	_fusible_recogido = false
+	_limpiar_fusible()
+	match _evento_ronda:
+		"luces":
+			_tiempo_luces_alerta = 8.0
+			_mensaje_pista = "EVENTO: fallos eléctricos"
+			_tiempo_mensaje_pista = 4.0
+		"ruido":
+			_disparar_evento_tv()
+			_mensaje_pista = "EVENTO: ruido extraño en la sala"
+			_tiempo_mensaje_pista = 4.0
+		"tv":
+			_disparar_evento_tv()
+			_mensaje_pista = "EVENTO: una señal atrae a la criatura"
+			_tiempo_mensaje_pista = 4.0
+		"fusible":
+			_requiere_fusible = true
+			_spawn_fusible()
+			_mensaje_pista = "EVENTO: falta un fusible para activar la salida"
+			_tiempo_mensaje_pista = 5.0
+	_actualizar_pista_criatura()
+
 func _al_activar_portal() -> void:
 	# El puzzle ya está completo: abrir el portal activa la salida y el checkpoint.
+	if _requiere_fusible and not _fusible_recogido:
+		_mensaje_pista = "NECESITAS UN FUSIBLE PARA ACTIVAR LA SALIDA"
+		_tiempo_mensaje_pista = 4.0
+		return
 	if not gestor_sala or not gestor_sala.has_method("activar_salida"):
 		return
 	if not gestor_sala.activar_salida():
@@ -1341,6 +1500,8 @@ func _al_actualizar_salida_sonar(visible_en_sonar: bool, angulo: float, _distanc
 func _al_recibir_golpe() -> void:
 	# Escondido la criatura no puede alcanzarte, aunque ya viniera persiguiéndote.
 	if juego_bloqueado_por_borrado or (jugador and jugador.oculto):
+		return
+	if gestor and int(gestor.estado_salud) == 2:
 		return
 	if gestor and gestor.has_method("recibir_golpe"):
 		gestor.recibir_golpe()
@@ -1396,6 +1557,16 @@ func _al_cambiar_salud(estado: int, _integridad: float) -> void:
 	if estado >= 1 and jugador and jugador.has_method("reproducir_golpe"):
 		jugador.reproducir_golpe()
 		_mostrar_sangre()
+	if estado >= 2 and not juego_bloqueado_por_borrado:
+		juego_bloqueado_por_borrado = true
+		if jugador:
+			jugador.set_physics_process(false)
+			jugador.set_process_unhandled_input(false)
+		# dejar que el flujo de game over/muerte se active una vez
+		if gestor_sala and gestor_sala.has_method("forzar_game_over"):
+			gestor_sala.forzar_game_over("El personaje ha muerto. La simulación se ha detenido.")
+		else:
+			call_deferred("_al_activar_game_over_por_muerte")
 	if lbl_salud == null:
 		return
 	var textos: Array[String] = ["SANO", "GOLPEADO", "MUERTO"]
@@ -1729,20 +1900,477 @@ func _sincronizar_objeto() -> void:
 	if _barra_caja:
 		_barra_caja.visible = false
 		_barra_caja.value = 0.0
+	var en_sala := _ya_entro
 	if modelo_linterna:
-		modelo_linterna.visible = (tipo == 1)
+		modelo_linterna.visible = en_sala and (tipo == 1)
 	if linterna:
 		linterna.reiniciar()
-		linterna.set_process(tipo == 1)
+		linterna.set_process(en_sala and tipo == 1)
 		if tipo != 1:
 			linterna.apuntar(false)
 	if caja_musical:
 		# reiniciar tambi�n apaga la m�sica si la caja estaba sonando.
 		caja_musical.reiniciar()
-		caja_musical.set_process(tipo == 0)
-		if tipo != 0:
-			caja_musical.visible = false
+		caja_musical.set_process(en_sala and tipo == 0)
+		caja_musical.visible = en_sala and (tipo == 0)
 	_actualizar_texto_objeto()
+
+
+func _crear_osciloscopio() -> void:
+	var hud := get_node_or_null("HUD")
+	if hud == null or (_osciloscopio and is_instance_valid(_osciloscopio)):
+		return
+	var cont := Control.new()
+	cont.name = "ContOsciloscopio"
+	cont.anchor_left = 0.0
+	cont.anchor_top = 0.0
+	cont.anchor_right = 0.0
+	cont.anchor_bottom = 0.0
+	cont.offset_left = 16.0
+	cont.offset_top = 16.0
+	cont.offset_right = 196.0
+	cont.offset_bottom = 76.0
+	cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(cont)
+
+	var fondo := ColorRect.new()
+	fondo.name = "FondoOsciloscopio"
+	fondo.color = Color(0.02,0.04,0.05,0.45)
+	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cont.add_child(fondo)
+
+	_osciloscopio = Line2D.new()
+	_osciloscopio.name = "Osciloscopio"
+	_osciloscopio.position = Vector2(4, 36)
+	_osciloscopio.width = 2.0
+	_osciloscopio.default_color = Color(0.3, 1.0, 0.5, 0.9)
+	_osciloscopio.antialiased = true
+	for i in range(40):
+		_osciloscopio.add_point(Vector2(i * 4.2, 0))
+	cont.add_child(_osciloscopio)
+	# asegurar que lbl_salud se vea en lobby
+	if lbl_salud:
+		lbl_salud.visible = true
+		lbl_salud.anchor_left = 0.0
+		lbl_salud.anchor_top = 0.0
+		lbl_salud.anchor_right = 0.0
+		lbl_salud.anchor_bottom = 0.0
+		lbl_salud.offset_left = 20.0
+		lbl_salud.offset_top = 82.0
+		lbl_salud.offset_right = 220.0
+		lbl_salud.offset_bottom = 110.0
+
+func _configurar_reflejos_sala() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.environment:
+		# SSR solo en Forward+ (no Compatibility)
+		if not (typeof(GestorGraficos) != TYPE_NIL and GestorGraficos.has_method("es_modo_compatible") and GestorGraficos.es_modo_compatible()):
+			cam.environment.ssr_enabled = true
+	# asegurar ReflectionProbe en sala
+	var sala = _sala_actual()
+	if sala and sala.get_node_or_null("ReflectionProbeSala") == null:
+		var rp := ReflectionProbe.new()
+		rp.name = "ReflectionProbeSala"
+		rp.size = Vector3(90, 20, 110)
+		rp.position = Vector3(0, 3, -20)
+		rp.box_projection = true
+		rp.interior = true
+		sala.add_child(rp)
+
+func _mk_hud_parte(w: float, h: float, c: Color) -> ColorRect:
+	var r := ColorRect.new()
+	r.size = Vector2(w, h)
+	r.color = c
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hud_persona.add_child(r)
+	return r
+
+func _preparar_hud_personaje() -> void:
+	var hud := get_node_or_null("HUD")
+	if hud == null or (_hud_persona and is_instance_valid(_hud_persona)):
+		return
+	_hud_persona = Control.new()
+	_hud_persona.name = "HudPersona"
+	_hud_persona.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_hud_persona)
+	# Pixel-art simple (bloques)
+	_hud_p_head = _mk_hud_parte(6,6, Color(0.92,0.86,0.72,1))
+	_hud_p_body = _mk_hud_parte(6,8, Color(0.35,0.7,0.75,1))
+	_hud_p_arm_l = _mk_hud_parte(2,6, Color(0.85,0.8,0.68,1))
+	_hud_p_arm_r = _mk_hud_parte(2,6, Color(0.85,0.8,0.68,1))
+	_hud_p_leg_l = _mk_hud_parte(2,6, Color(0.25,0.28,0.35,1))
+	_hud_p_leg_r = _mk_hud_parte(2,6, Color(0.25,0.28,0.35,1))
+
+func _actualizar_hud_personaje(delta: float) -> void:
+	if _hud_persona == null or not is_instance_valid(_hud_persona) or jugador == null:
+		return
+	_hud_p_t += delta
+	var moviendo: bool = Vector2(jugador.velocity.x, jugador.velocity.z).length() > 0.2 and jugador.is_on_floor()
+	var agachado := bool(jugador.get("agachado_actual"))
+	var corriendo: bool = moviendo and Input.is_action_pressed("correr") and not agachado
+	var vel := 10.0 if corriendo else (6.0 if moviendo else 2.0)
+	var paso := 2.0 if corriendo else (1.0 if moviendo else 0.0)
+	var bob := 0.0
+	if moviendo:
+		bob = -1.0 if int(floor(_hud_p_t * vel)) % 2 == 0 else 0.0
+	elif int(floor(_hud_p_t * 2.0)) % 2 == 0:
+		bob = 0.0
+	var base := Vector2(0,0)
+	var cuerpo_y := 8.0 + (3.0 if agachado else 0.0) + bob
+	var cabeza_y := cuerpo_y - 7.0
+	var swing := 0.0
+	if moviendo:
+		swing = paso if int(floor(_hud_p_t * vel)) % 2 == 0 else -paso
+	_hud_p_head.position = base + Vector2(1, cabeza_y)
+	_hud_p_body.position = base + Vector2(1, cuerpo_y)
+	_hud_p_arm_l.position = base + Vector2(-1, cuerpo_y + 1 + swing)
+	_hud_p_arm_r.position = base + Vector2(7, cuerpo_y + 1 - swing)
+	_hud_p_leg_l.position = base + Vector2(1, cuerpo_y + 8 + swing)
+	_hud_p_leg_r.position = base + Vector2(5, cuerpo_y + 8 - swing)
+	if agachado:
+		_hud_p_body.size = Vector2(6,6)
+		_hud_p_leg_l.size = Vector2(2,4)
+		_hud_p_leg_r.size = Vector2(2,4)
+		_hud_p_arm_l.position = base + Vector2(-1, cuerpo_y + 2)
+		_hud_p_arm_r.position = base + Vector2(7, cuerpo_y + 2)
+	else:
+		_hud_p_body.size = Vector2(6,8)
+		_hud_p_leg_l.size = Vector2(2,6)
+		_hud_p_leg_r.size = Vector2(2,6)
+	# color/estado (pixel)
+	var cabeza_c := Color(0.92,0.86,0.72,1)
+	var cuerpo_c := Color(0.35,0.7,0.75,1)
+	if corriendo:
+		cuerpo_c = Color(0.95,0.8,0.25,1)
+	elif agachado:
+		cuerpo_c = Color(0.45,0.85,0.95,1)
+	_hud_p_head.color = cabeza_c
+	_hud_p_body.color = cuerpo_c
+	_hud_p_arm_l.color = Color(0.9,0.84,0.7,1)
+	_hud_p_arm_r.color = Color(0.9,0.84,0.7,1)
+	_hud_p_leg_l.color = Color(0.25,0.28,0.35,1)
+	_hud_p_leg_r.color = Color(0.25,0.28,0.35,1)
+
+func _normalizar_layout_hud() -> void:
+	var hud := get_node_or_null("HUD")
+	if hud == null:
+		return
+	# Layout HUD (anclado, compatible con resoluciones)
+	# Bloque salud/osciloscopio/ruido: inferior izquierda, subido para no tapar objetivos
+	var base_left := 24.0
+	var base_bottom := -110.0
+	var fondo = hud.get_node_or_null("FondoHUD")
+	if fondo and fondo is Control:
+		fondo.anchor_left = 0.0; fondo.anchor_top = 1.0; fondo.anchor_right = 0.0; fondo.anchor_bottom = 1.0
+		fondo.offset_left = base_left - 8.0
+		fondo.offset_top = base_bottom - 126.0
+		fondo.offset_right = base_left + 250.0
+		fondo.offset_bottom = base_bottom + 6.0
+		fondo.color = Color(0.02, 0.03, 0.03, 0.28)
+
+	var cont_osc = hud.get_node_or_null("ContOsciloscopio")
+	if cont_osc and cont_osc is Control:
+		cont_osc.anchor_left = 0.0; cont_osc.anchor_top = 1.0; cont_osc.anchor_right = 0.0; cont_osc.anchor_bottom = 1.0
+		cont_osc.offset_left = base_left
+		cont_osc.offset_top = base_bottom - 118.0
+		cont_osc.offset_right = base_left + 180.0
+		cont_osc.offset_bottom = base_bottom - 62.0
+
+	if lbl_salud:
+		lbl_salud.visible = true
+		lbl_salud.anchor_left = 0.0; lbl_salud.anchor_top = 1.0; lbl_salud.anchor_right = 0.0; lbl_salud.anchor_bottom = 1.0
+		lbl_salud.offset_left = base_left + 4.0
+		lbl_salud.offset_top = base_bottom - 56.0
+		lbl_salud.offset_right = base_left + 200.0
+		lbl_salud.offset_bottom = base_bottom - 34.0
+		lbl_salud.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		lbl_salud.add_theme_font_size_override("font_size", 16)
+
+	if lbl_ruido:
+		lbl_ruido.anchor_left = 0.0; lbl_ruido.anchor_top = 1.0; lbl_ruido.anchor_right = 0.0; lbl_ruido.anchor_bottom = 1.0
+		lbl_ruido.offset_left = base_left + 4.0
+		lbl_ruido.offset_top = base_bottom - 30.0
+		lbl_ruido.offset_right = base_left + 240.0
+		lbl_ruido.offset_bottom = base_bottom - 8.0
+		lbl_ruido.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		lbl_ruido.add_theme_font_size_override("font_size", 14)
+
+	# El HUD de objeto principal es el estilo DBH abajo-derecha; ocultamos duplicado texto
+	if lbl_objeto:
+		lbl_objeto.visible = false
+
+	# Tiempo: pequeño arriba derecha (no estorba)
+	if lbl_tiempo:
+		lbl_tiempo.anchor_left = 1.0; lbl_tiempo.anchor_top = 0.0; lbl_tiempo.anchor_right = 1.0; lbl_tiempo.anchor_bottom = 0.0
+		lbl_tiempo.offset_left = -140.0; lbl_tiempo.offset_top = 14.0; lbl_tiempo.offset_right = -18.0; lbl_tiempo.offset_bottom = 38.0
+		lbl_tiempo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lbl_tiempo.add_theme_font_size_override("font_size", 16)
+
+	# Personaje animado (estado de movimiento, pixel art)
+	_preparar_hud_personaje()
+	if _hud_persona and is_instance_valid(_hud_persona):
+		_hud_persona.anchor_left = 0.0
+		_hud_persona.anchor_top = 1.0
+		_hud_persona.anchor_right = 0.0
+		_hud_persona.anchor_bottom = 1.0
+		_hud_persona.offset_left = base_left + 190.0
+		_hud_persona.offset_top = base_bottom - 108.0
+		_hud_persona.offset_right = base_left + 230.0
+		_hud_persona.offset_bottom = base_bottom - 70.0
+
+func _aplicar_ajustes_calidad() -> void:
+	var sombras := true
+	var reflejos := true
+	if typeof(GestorGraficos) != TYPE_NIL:
+		if GestorGraficos.has_method("obtener_sombras"): sombras = GestorGraficos.obtener_sombras()
+		if GestorGraficos.has_method("obtener_reflejos"): reflejos = GestorGraficos.obtener_reflejos()
+	# sombras en luces
+	for n in get_tree().get_nodes_in_group(""):
+		pass
+	# aplicar globalmente a luces conocidas
+	for l in find_children("*", "Light3D", true, false):
+		(l as Light3D).shadow_enabled = sombras
+	# reflejos SSR / reflection probes
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.environment:
+		cam.environment.ssr_enabled = reflejos and not GestorGraficos.es_modo_compatible()
+	for rp in find_children("*", "ReflectionProbe", true, false):
+		(rp as ReflectionProbe).visible = reflejos
+	# auto ajuste simple
+	if Engine.get_frames_per_second() > 0 and Engine.get_frames_per_second() < 35:
+		if sombras:
+			sombras = false
+			for l2 in find_children("*", "Light3D", true, false):
+				(l2 as Light3D).shadow_enabled = false
+
+func _mostrar_mensaje_escapa() -> void:
+	var hud := get_node_or_null("HUD")
+	if hud == null:
+		return
+	if _lbl_escapa == null or not is_instance_valid(_lbl_escapa):
+		_lbl_escapa = Label.new()
+		_lbl_escapa.name = "LblEscapa"
+		_lbl_escapa.anchor_left = 0.0
+		_lbl_escapa.anchor_right = 1.0
+		_lbl_escapa.anchor_top = 0.2
+		_lbl_escapa.anchor_bottom = 0.35
+		_lbl_escapa.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_lbl_escapa.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_lbl_escapa.add_theme_font_size_override("font_size", 64)
+		_lbl_escapa.add_theme_color_override("font_color", Color(1.0, 0.95, 0.9, 1.0))
+		_lbl_escapa.add_theme_constant_override("outline_size", 6)
+		_lbl_escapa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud.add_child(_lbl_escapa)
+	var total := 300.0
+	if gestor_sala and "tiempo_limite_sala" in gestor_sala:
+		total = float(gestor_sala.tiempo_limite_sala)
+	var mins := int(floor(total / 60.0))
+	var secs := int(int(total) % 60)
+	_lbl_escapa.text = "ESCAPA  %d:%02d" % [mins, secs]
+	_lbl_escapa.modulate = Color(1,1,1,1)
+	_lbl_escapa.visible = true
+	_tiempo_msg_escapa = 2.5
+
+func _actualizar_mensaje_escapa(delta: float) -> void:
+	if _lbl_escapa == null or not is_instance_valid(_lbl_escapa) or not _lbl_escapa.visible:
+		return
+	_tiempo_msg_escapa -= delta
+	if _tiempo_msg_escapa <= 0.8:
+		_lbl_escapa.modulate.a = maxf(0.0, _tiempo_msg_escapa / 0.8)
+	if _tiempo_msg_escapa <= 0.0:
+		_lbl_escapa.visible = false
+
+func _actualizar_osciloscopio(delta: float) -> void:
+	if _osciloscopio == null or not is_instance_valid(_osciloscopio):
+		return
+	_tiempo_osciloscopio += delta
+	var herido := gestor != null and int(gestor.estado_salud) != 0
+	var cerca := false
+	if jugador and enemigo and is_instance_valid(enemigo):
+		cerca = jugador.global_position.distance_to(enemigo.global_position) < 12.0
+	var amp := 4.0
+	var freq := 3.0
+	var color := Color(0.3, 1.0, 0.5, 0.9)
+	if herido and cerca:
+		amp = 18.0; freq = 12.0; color = Color(1.0, 0.35, 0.2, 0.95)
+	elif herido:
+		amp = 12.0; freq = 8.0; color = Color(1.0, 0.8, 0.2, 0.95)
+	elif cerca:
+		amp = 10.0; freq = 7.0; color = Color(0.4, 0.9, 1.0, 0.95)
+	_osciloscopio.default_color = color
+	for i in range(_osciloscopio.get_point_count()):
+		var x := i * 4.2
+		var y := sin(_tiempo_osciloscopio * freq + i * 0.45) * amp
+		_osciloscopio.set_point_position(i, Vector2(x, y))
+
+func _crear_nota_instrucciones() -> void:
+	var sala = _sala_actual()
+	if sala == null:
+		return
+	if _nota_lobby_node and is_instance_valid(_nota_lobby_node):
+		return
+	_nota_lobby_node = Node3D.new()
+	_nota_lobby_node.name = "NotaInstrucciones"
+	_nota_lobby_node.position = Vector3(4.6, 1.55, 16.2)
+	_nota_lobby_node.rotation_degrees = Vector3(0, -90, 0)
+	sala.add_child(_nota_lobby_node)
+
+	# Solo texto en la pared (sin papel flotando)
+	_nota_papel_mesh = null
+	_nota_lobby_label = Label3D.new()
+	_nota_lobby_label.font_size = 42
+	_nota_lobby_label.modulate = Color(0.85, 0.82, 0.75, 1)
+	_nota_lobby_label.outline_modulate = Color(0,0,0,1)
+	_nota_lobby_label.outline_size = 8
+	_nota_lobby_label.position = Vector3(0, 0, 0.01)
+	_nota_lobby_node.add_child(_nota_lobby_label)
+	_actualizar_texto_nota_dinamico(true)
+
+func _texto_instrucciones_dinamico() -> String:
+	var usar = "Clic Der"
+	var reparar = "Clic Izq"
+	var interactuar = "E"
+	var correr = "Shift"
+	var agacharse = "Ctrl"
+	var camara = "Q"
+	var saltar = "Espacio"
+	if typeof(GestorAjustes) != TYPE_NIL:
+		usar = GestorAjustes.icono("accion_principal")
+		reparar = GestorAjustes.icono("accion_secundaria")
+		interactuar = GestorAjustes.icono("interactuar")
+		correr = GestorAjustes.icono("correr")
+		agacharse = GestorAjustes.icono("agacharse")
+		camara = GestorAjustes.icono("camara")
+		# saltar/esconderse: usa acción "saltar" si existe en icono, si no fallback
+		if GestorAjustes.has_method("icono"):
+			var s = GestorAjustes.icono("saltar")
+			if s != "SALTAR":
+				saltar = s
+	return "INSTRUCCIONES\n\nWASD  Mover\n%s  Correr   |   %s  Agacharse\n%s  Cámara/Visor\n%s  Usar objeto\n%s  Reparar / Confirmar\n%s  Interactuar\n%s  Esconderse / Salir\n\nObjetivo: repara módulos y abre la salida" % [correr, agacharse, camara, usar, reparar, interactuar, saltar]
+
+func _actualizar_texto_nota_dinamico(forzar: bool = false) -> void:
+	if _nota_lobby_label == null or not is_instance_valid(_nota_lobby_label):
+		return
+	if _nota_quemandose:
+		return
+	var txt := _texto_instrucciones_dinamico()
+	if forzar or _nota_lobby_label.text != txt:
+		_nota_lobby_label.text = txt
+
+func _quemar_nota_instrucciones() -> void:
+	if _nota_lobby_node == null or not is_instance_valid(_nota_lobby_node) or _nota_quemandose:
+		return
+	_nota_quemandose = true
+	var tw := create_tween()
+	tw.set_parallel(true)
+	if _nota_papel_mesh and is_instance_valid(_nota_papel_mesh):
+		var mat := _nota_papel_mesh.material_override as StandardMaterial3D
+		if mat:
+			mat = mat.duplicate()
+			_nota_papel_mesh.material_override = mat
+			mat.emission_enabled = true
+			tw.tween_property(mat, "albedo_color", Color(0.15, 0.08, 0.05, 1.0), 0.35)
+			tw.tween_property(mat, "emission", Color(1.0, 0.35, 0.05, 1.0), 0.2)
+			tw.tween_property(mat, "emission_energy_multiplier", 3.0, 0.2)
+			tw.tween_property(mat, "emission_energy_multiplier", 0.0, 0.6).set_delay(0.2)
+			tw.tween_property(mat, "albedo_color", Color(0.05, 0.04, 0.04, 0.0), 0.8).set_delay(0.35)
+	if _nota_lobby_label and is_instance_valid(_nota_lobby_label):
+		tw.tween_property(_nota_lobby_label, "modulate", Color(0.1,0.05,0.03,0.0), 0.35)
+	tw.tween_property(_nota_lobby_node, "scale", Vector3(1.0, 0.1, 1.0), 0.9).set_delay(0.2)
+	tw.tween_property(_nota_lobby_node, "position:y", _nota_lobby_node.position.y - 0.25, 0.9).set_delay(0.2)
+	tw.set_parallel(false)
+	tw.tween_callback(func():
+		if _nota_lobby_node and is_instance_valid(_nota_lobby_node):
+			_nota_lobby_node.visible = false
+	)
+
+func _asegurar_barra_leer_nota() -> void:
+	if _barra_leer_nota != null and is_instance_valid(_barra_leer_nota):
+		return
+	var hud := get_node_or_null("HUD")
+	if hud == null:
+		return
+	_lbl_leer_nota = Label.new()
+	_lbl_leer_nota.name = "LblLeerNota"
+	_lbl_leer_nota.text = "Leyendo instrucciones..."
+	_lbl_leer_nota.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_leer_nota.anchor_left = 0.5
+	_lbl_leer_nota.anchor_right = 0.5
+	_lbl_leer_nota.anchor_top = 0.5
+	_lbl_leer_nota.anchor_bottom = 0.5
+	_lbl_leer_nota.offset_left = -140
+	_lbl_leer_nota.offset_right = 140
+	_lbl_leer_nota.offset_top = 28
+	_lbl_leer_nota.offset_bottom = 50
+	_lbl_leer_nota.add_theme_font_size_override("font_size", 16)
+	_lbl_leer_nota.visible = false
+	hud.add_child(_lbl_leer_nota)
+
+	_barra_leer_nota = ProgressBar.new()
+	_barra_leer_nota.name = "BarraLeerNota"
+	_barra_leer_nota.min_value = 0.0
+	_barra_leer_nota.max_value = 1.0
+	_barra_leer_nota.value = 0.0
+	_barra_leer_nota.show_percentage = false
+	_barra_leer_nota.anchor_left = 0.5
+	_barra_leer_nota.anchor_right = 0.5
+	_barra_leer_nota.anchor_top = 0.5
+	_barra_leer_nota.anchor_bottom = 0.5
+	_barra_leer_nota.offset_left = -160
+	_barra_leer_nota.offset_right = 160
+	_barra_leer_nota.offset_top = 54
+	_barra_leer_nota.offset_bottom = 72
+	_barra_leer_nota.visible = false
+	hud.add_child(_barra_leer_nota)
+
+func _actualizar_barra_leer_nota(visible_barra: bool) -> void:
+	if _barra_leer_nota and is_instance_valid(_barra_leer_nota):
+		_barra_leer_nota.visible = visible_barra
+		_barra_leer_nota.value = _nota_leyendo_progreso
+	if _lbl_leer_nota and is_instance_valid(_lbl_leer_nota):
+		_lbl_leer_nota.visible = visible_barra
+	if not visible_barra and _nota_leyendo_progreso <= 0.0 and _barra_leer_nota and is_instance_valid(_barra_leer_nota):
+		_barra_leer_nota.value = 0.0
+
+func _cargar_partida_si_corresponde() -> void:
+	var flag := "user://continuar.flag"
+	if not FileAccess.file_exists(flag):
+		return
+	# consumir flag
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(flag))
+	var cfg := ConfigFile.new()
+	if cfg.load("user://partida.cfg") != OK:
+		return
+	_salas_sobrevividas = int(cfg.get_value("progreso", "salas_sobrevividas", _salas_sobrevividas))
+	var cx = float(cfg.get_value("progreso", "checkpoint_x", _checkpoint_pos.x))
+	var cy = float(cfg.get_value("progreso", "checkpoint_y", _checkpoint_pos.y))
+	var cz = float(cfg.get_value("progreso", "checkpoint_z", _checkpoint_pos.z))
+	_checkpoint_pos = Vector3(cx, cy, cz)
+	_nota_lobby_leida = bool(cfg.get_value("progreso", "instrucciones_leidas", _nota_lobby_leida))
+	# aplicar estado basico
+	if jugador and is_instance_valid(jugador):
+		jugador.global_position = _checkpoint_pos
+	_ya_entro = _checkpoint_pos != POSICION_EXTERIOR
+	if _nota_lobby_leida and _nota_lobby_node and is_instance_valid(_nota_lobby_node):
+		_nota_lobby_node.visible = false
+	_actualizar_visibilidad_hud()
+	_mostrar_mensaje_puerta("Partida cargada")
+
+func _guardar_partida_auto() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("progreso", "salas_sobrevividas", _salas_sobrevividas)
+	cfg.set_value("progreso", "checkpoint_x", _checkpoint_pos.x)
+	cfg.set_value("progreso", "checkpoint_y", _checkpoint_pos.y)
+	cfg.set_value("progreso", "checkpoint_z", _checkpoint_pos.z)
+	cfg.set_value("progreso", "instrucciones_leidas", _nota_lobby_leida)
+	if gestor_sala:
+		cfg.set_value("progreso", "objeto_actual", int(gestor_sala.objeto_actual))
+		cfg.set_value("progreso", "criatura_actual", int(gestor_sala.criatura_actual))
+	cfg.save("user://partida.cfg")
+	_mensaje_pista = "Guardado automático"
+	_tiempo_mensaje_pista = 1.5
 
 func _actualizar_puerta(delta: float) -> void:
 	var sala = _sala_actual()
@@ -1751,6 +2379,13 @@ func _actualizar_puerta(delta: float) -> void:
 	var puerta = sala.get_node_or_null("Puerta")
 	if puerta == null:
 		return
+
+	# Instrucciones en pared (solo visual, sin interacción)
+	_actualizar_texto_nota_dinamico()
+	if _nota_lobby_node and is_instance_valid(_nota_lobby_node):
+		_nota_lobby_node.visible = not _ya_entro
+	_actualizar_barra_leer_nota(false)
+
 	# Abrir con E (solo si ya eligió objeto y la puerta no está bloqueada).
 	if not _ya_entro and not _puerta_bloqueada and _objeto_elegido_mesa and not _puerta_abierta:
 		var dist: float = jugador.global_position.distance_to(puerta.global_position + Vector3(1.5, 0, 0))
@@ -1765,10 +2400,11 @@ func _actualizar_puerta(delta: float) -> void:
 		if visor:
 			visor.puede_escanear = true
 		_actualizar_visibilidad_hud()
-		if caja_musical and gestor_sala and int(gestor_sala.objeto_actual) == 0:
-			caja_musical.visible = true
+		_sincronizar_objeto()
 		_animar_puerta(false)
 		_puerta_bloqueada = true
+		_mostrar_mensaje_escapa()
+		_guardar_partida_auto()
 
 func _animar_puerta(abrir: bool) -> void:
 	var sala = _sala_actual()
@@ -1851,7 +2487,12 @@ func boton_reintentar_sala_presionado():
 	_actualizar_visibilidad_hud()
 	_eleccion_pendiente = false
 	_puerta_abierta = false
-	_opciones_entrada.clear()
+	_puerta_bloqueada = false
+	if not _sala_completada:
+		_objeto_elegido_mesa = false
+		# volver a mostrar opciones en mesa al reintentar desde lobby
+		if _opciones_entrada.is_empty() and gestor_sala and gestor_sala.has_method("obtener_opciones_objeto"):
+			_opciones_entrada = gestor_sala.obtener_opciones_objeto()
 	_animar_puerta(false)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1883,6 +2524,9 @@ func boton_reintentar_sala_presionado():
 func _physics_process(delta):
 	if not jugador or juego_bloqueado_por_borrado:
 		return
+	_actualizar_osciloscopio(delta)
+	_actualizar_mensaje_escapa(delta)
+	_actualizar_hud_personaje(delta)
 	if jugador.oculto:
 		return
 
@@ -1893,6 +2537,7 @@ func _physics_process(delta):
 		_preparar_mesa_objetos()
 	_actualizar_mesa_objetos(delta)
 	_actualizar_puerta(delta)
+	_actualizar_fusible()
 
 	# Solo cuenta lo que se mueve por el suelo: caer no debe sonar como correr.
 	var vel_jug: float = Vector2(jugador.velocity.x, jugador.velocity.z).length()

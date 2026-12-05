@@ -45,6 +45,9 @@ var puede_escanear: bool = false
 var _barra_escaneo: ProgressBar = null
 var _lbl_escaneo: Label = null
 var _camara_jugador: Camera3D = null
+var _preview_icono: TextureRect = null
+var _preview_tipo: int = -999
+var _preview_texturas: Dictionary = {}
 
 @onready var overlay: Control = $Overlay
 @onready var sonar: Control = $Overlay/Sonar
@@ -59,6 +62,7 @@ func _ready() -> void:
 	_crear_estatica_visual()
 	_crear_barra_escaneo()
 	_crear_info_entidad()
+	_crear_preview_entidad()
 	_set_visor(false)
 
 func _crear_estatica_visual() -> void:
@@ -102,8 +106,8 @@ func _crear_barra_escaneo() -> void:
 	_lbl_escaneo.anchor_bottom = 1.0
 	_lbl_escaneo.offset_left = 16.0
 	_lbl_escaneo.offset_right = -16.0
-	_lbl_escaneo.offset_top = -126.0
-	_lbl_escaneo.offset_bottom = -106.0
+	_lbl_escaneo.offset_top = -186.0
+	_lbl_escaneo.offset_bottom = -166.0
 	_lbl_escaneo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_escaneo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lbl_escaneo.add_theme_font_size_override("font_size", 13)
@@ -123,8 +127,8 @@ func _crear_barra_escaneo() -> void:
 	_barra_escaneo.anchor_bottom = 1.0
 	_barra_escaneo.offset_left = 16.0
 	_barra_escaneo.offset_right = -16.0
-	_barra_escaneo.offset_top = -104.0
-	_barra_escaneo.offset_bottom = -86.0
+	_barra_escaneo.offset_top = -164.0
+	_barra_escaneo.offset_bottom = -146.0
 	_barra_escaneo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_barra_escaneo.visible = false
 	overlay.add_child(_barra_escaneo)
@@ -134,25 +138,110 @@ func _crear_info_entidad() -> void:
 		return
 	_info_entidad = Label.new()
 	_info_entidad.name = "InfoEntidad"
-	_info_entidad.anchor_left = 0.34
+	_info_entidad.anchor_left = 0.0
 	_info_entidad.anchor_right = 1.0
 	_info_entidad.anchor_top = 1.0
 	_info_entidad.anchor_bottom = 1.0
-	_info_entidad.offset_left = 16.0
-	_info_entidad.offset_right = -16.0
-	_info_entidad.offset_top = -80.0
-	_info_entidad.offset_bottom = -16.0
-	_info_entidad.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_info_entidad.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_info_entidad.offset_left = 18.0
+	_info_entidad.offset_right = -150.0
+	_info_entidad.offset_top = -150.0
+	_info_entidad.offset_bottom = -18.0
+	_info_entidad.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_info_entidad.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_info_entidad.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info_entidad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_info_entidad.add_theme_font_size_override("font_size", 15)
+	_info_entidad.add_theme_font_size_override("font_size", 13)
 	_info_entidad.visible = false
 	overlay.add_child(_info_entidad)
 
+func _crear_preview_entidad() -> void:
+	if overlay == null:
+		return
+	_preview_icono = TextureRect.new()
+	_preview_icono.name = "PreviewEntidad"
+	_preview_icono.anchor_left = 1.0
+	_preview_icono.anchor_top = 1.0
+	_preview_icono.anchor_right = 1.0
+	_preview_icono.anchor_bottom = 1.0
+	_preview_icono.offset_left = -140.0
+	_preview_icono.offset_top = -170.0
+	_preview_icono.offset_right = -18.0
+	_preview_icono.offset_bottom = -48.0
+	_preview_icono.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_preview_icono.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preview_icono.visible = false
+	overlay.add_child(_preview_icono)
+
+func _icono_entidad(tipo: int) -> Texture2D:
+	var t := clampi(tipo, 0, 4)
+	if _preview_texturas.has(t):
+		return _preview_texturas[t]
+	var img := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var colores: Array[Color] = [Color(0.2, 0.9, 0.35, 1), Color(1.0, 0.92, 0.3, 1), Color(0.3, 0.65, 1.0, 1), Color(1.0, 0.55, 0.2, 1), Color(0.7, 0.4, 1.0, 1)]
+	var c: Color = colores[t]
+	# cuerpo
+	for x in range(34, 62):
+		for y in range(36, 78):
+			img.set_pixel(x, y, c)
+	# cabeza
+	for x in range(38, 58):
+		for y in range(16, 36):
+			img.set_pixel(x, y, c)
+	# ojos
+	for x in range(42, 46):
+		for y in range(24, 28):
+			img.set_pixel(x, y, Color(0.05,0.05,0.05,1))
+	for x in range(50, 54):
+		for y in range(24, 28):
+			img.set_pixel(x, y, Color(0.05,0.05,0.05,1))
+	# piernas
+	for x in range(38, 46):
+		for y in range(78, 92):
+			img.set_pixel(x, y, c)
+	for x in range(50, 58):
+		for y in range(78, 92):
+			img.set_pixel(x, y, c)
+	# detalle por tipo
+	if t == 0:
+		for x in range(36, 60):
+			for y in range(12, 16):
+				img.set_pixel(x, y, Color(0.1,0.1,0.1,1))
+	elif t == 2:
+		for x in range(40, 56):
+			for y in range(24, 28):
+				img.set_pixel(x, y, Color(0.1,0.1,0.1,1))
+	elif t == 3:
+		for x in range(30, 38):
+			for y in range(20, 34):
+				img.set_pixel(x, y, Color(0.1,0.1,0.1,1))
+		for x in range(58, 66):
+			for y in range(20, 34):
+				img.set_pixel(x, y, Color(0.1,0.1,0.1,1))
+	elif t == 4:
+		for x in range(44, 52):
+			for y in range(6, 10):
+				img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	_preview_texturas[t] = tex
+	return tex
+
+func _actualizar_preview_entidad(revelando: bool, tipo: int) -> void:
+	if _preview_icono == null:
+		return
+	var mostrar := revelando and visor_activo
+	_preview_icono.visible = mostrar
+	if not mostrar:
+		return
+	_preview_tipo = tipo
+	_preview_icono.texture = _icono_entidad(tipo)
+
 func mostrar_info_entidad(revelando: bool, tipo: int) -> void:
 	if _info_entidad == null:
+		_actualizar_preview_entidad(false, tipo)
 		return
 	_info_entidad.visible = revelando and visor_activo
+	_actualizar_preview_entidad(revelando, tipo)
 	if not _info_entidad.visible:
 		_info_tipo_actual = -1
 		return
@@ -162,11 +251,11 @@ func mostrar_info_entidad(revelando: bool, tipo: int) -> void:
 	var nombres: Array[String] = ["GUARDIA (verde)", "TÍMIDO (amarillo)", "CIEGO (azul)", "SORDO (naranja)", "ESPECTRO (morado)"]
 	var colores: Array[Color] = [Color(0.4, 1.0, 0.45, 1), Color(1.0, 0.92, 0.3, 1), Color(0.4, 0.7, 1.0, 1), Color(1.0, 0.6, 0.28, 1), Color(0.75, 0.45, 1.0, 1)]
 	var descs: Array[String] = [
-		"Patrulla y revisa escondites; si te ve, te persigue.",
-		"Huye del ruido fuerte: acércate agachado.",
-		"No ve, pero oye tus pasos: agáchate para no sonar.",
-		"No oye ruido, pero si te ve te persigue.",
-		"Se desfasa y teletransporta cuando te pierde de vista."
+		"Vigila rutas y abre escondites. Acertijo: si su mirada te encuentra, rompe su mirada con luz y desaparece de su camino.",
+		"Le teme al ruido fuerte. Acertijo: no grites con tus pasos; acercate en silencio y deja que un estruendo lo aleje.",
+		"No ve, pero caza por sonido. Acertijo: cuando el mundo haga ruido, tu silencio sera tu abrigo.",
+		"No oye, pero sus ojos castigan. Acertijo: lo que no escucha no lo llama; escondete donde su mirada no termine la historia.",
+		"Pierde tu rastro y aparece donde no esperas. Acertijo: si lo miras de frente no huyas en linea recta; rompe su certeza y cambia tu sombra de lugar."
 	]
 	var i: int = clampi(tipo, 0, 4)
 	_info_entidad.text = "%s\n%s" % [nombres[i], descs[i]]
@@ -198,10 +287,18 @@ func reiniciar_escaneo() -> void:
 
 func _actualizar_escaneo(delta: float) -> void:
 	if visor_activo and escaneando and progreso_escaneo < 100.0:
-		progreso_escaneo = minf(100.0, progreso_escaneo + velocidad_escaneo_por_seg * delta)
+		# Si te mueves, escanear tarda mucho mas: obliga a acechar quieto.
+		var factor_mov := 1.0
+		var jugador = get_tree().get_first_node_in_group("jugador")
+		if jugador and jugador is CharacterBody3D:
+			var vel := (jugador as CharacterBody3D).velocity
+			vel.y = 0.0
+			if vel.length() > 0.4:
+				factor_mov = 0.2
+		progreso_escaneo = minf(100.0, progreso_escaneo + velocidad_escaneo_por_seg * delta * factor_mov)
 		if progreso_escaneo >= 100.0 and not _escaneo_completado:
 			_escaneo_completado = true
-			# Identidad descubierta: el ruido y la estática bajan a medio ya mismo.
+			# Identidad descubierta: el ruido y la estatica bajan a medio ya mismo.
 			escaneando = false
 			revelando_entidad = false
 			nivel_estatica = estatica_normal
@@ -209,13 +306,13 @@ func _actualizar_escaneo(delta: float) -> void:
 			sonar_actualizado.emit(0.0, 0.0)
 			entidad_revelada_cambiada.emit(false, nivel_estatica)
 
-	var visible_barra: bool = visor_activo and (escaneando or progreso_escaneo > 0.0)
+	var visible_barra: bool = visor_activo and escaneando and not _escaneo_completado
 	if _barra_escaneo:
 		_barra_escaneo.visible = visible_barra
 		_barra_escaneo.value = progreso_escaneo
 	if _lbl_escaneo:
 		_lbl_escaneo.visible = visible_barra
-		_lbl_escaneo.text = "ESCANEO %d%%" % int(progreso_escaneo)
+		_lbl_escaneo.text = "ESCANEO CRIATURA %d%%" % int(progreso_escaneo)
 	escaneo_actualizado.emit(progreso_escaneo, nivel_ruido_escaneo(), _escaneo_completado)
 
 func _actualizar_estatica_visual(delta: float) -> void:
@@ -273,6 +370,12 @@ func _set_visor(activo: bool) -> void:
 	nivel_estatica = estatica_normal if activo else 0.0
 	if not activo:
 		escaneando = false
+		# Al cerrar visor: no perder progreso, pero limpiar ruido para que no quede pegado.
+		escaneo_actualizado.emit(progreso_escaneo, -1, _escaneo_completado)
+		if _barra_escaneo:
+			_barra_escaneo.visible = false
+		if _lbl_escaneo:
+			_lbl_escaneo.visible = false
 	if _estatica_rect:
 		_estatica_rect.visible = activo
 	if _filtro_visor:
@@ -387,7 +490,8 @@ func procesar_deteccion(pos_jugador: Vector3, frente_jugador: Vector3, pos_enemi
 
 	# Escaneando: el progreso no se pierde al dejar de apuntar.
 	# La distancia no lo corta: basta con que la cámara vea a la criatura.
-	var visible: bool = _criatura_visible(pos_enemigo)
+	# Requiere estar relativamente cerca para escanear (ni muy lejos ni encima).
+	var visible: bool = _criatura_visible(pos_enemigo) and distancia <= 42.0
 	escaneando = visible
 	revelando_entidad = visible
 
