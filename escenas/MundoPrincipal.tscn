@@ -14,15 +14,15 @@
 [ext_resource type="Script" uid="uid://oynyu6t5e7t" path="res://game_over.gd" id="12_cstax"]
 [ext_resource type="Script" uid="uid://dcet5bpcrko2g" path="res://menu_pausa.gd" id="13_vlash"]
 [ext_resource type="Script" uid="uid://dlosm8ox2rkqh" path="res://selector_objetos.gd" id="14_vfd54"]
+[ext_resource type="Script" uid="uid://q7qdyxn0cghr" path="res://perfil_graficos.gd" id="16_perfgraf"]
+[ext_resource type="Script" uid="uid://c41d7h6fkldom" path="res://control_graficos.gd" id="17_ctrfg"]
 [ext_resource type="Script" uid="uid://dv3pqxj5ck3yj" path="res://portal_salida.gd" id="17_portal"]
-[ext_resource type="Script" path="res://perfil_graficos.gd" id="16_perfgraf"]
-[ext_resource type="Script" path="res://control_graficos.gd" id="17_ctrfg"]
 [ext_resource type="Script" uid="uid://dktsmnnubcqbp" path="res://terminal_señuelo.gd" id="18_senuelo"]
-[ext_resource type="Script" path="res://pista_escaneable.gd" id="19_pista"]
-[ext_resource type="Script" path="res://eventos_ambiente.gd" id="20_ambient"]
-[ext_resource type="Script" path="res://control_sensibilidad.gd" id="21_sens"]
-[ext_resource type="Script" path="res://texturas_sala.gd" id="22_texturas"]
-[ext_resource type="Script" path="res://efectos_camara.gd" id="23_efectos"]
+[ext_resource type="Script" uid="uid://cdtatxsintq3l" path="res://pista_escaneable.gd" id="19_pista"]
+[ext_resource type="Script" uid="uid://dr61l6hmvm6fr" path="res://eventos_ambiente.gd" id="20_ambient"]
+[ext_resource type="Script" uid="uid://ds88v3rvcuix5" path="res://control_sensibilidad.gd" id="21_sens"]
+[ext_resource type="Script" uid="uid://ck6wppnxao1x" path="res://texturas_sala.gd" id="22_texturas"]
+[ext_resource type="Script" uid="uid://byiwud432pqgl" path="res://efectos_camara.gd" id="23_efectos"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_dweps"]
 radius = 0.4
@@ -148,6 +148,49 @@ shader = SubResource("Shader_visor")
 shader_parameter/progreso_escaneo = 0.0
 shader_parameter/intensidad_ruido_base = 0.08
 shader_parameter/tinte_verde = Color(0.15, 0.95, 0.35, 1)
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_realista"]
+sky_top_color = Color(0.07, 0.1, 0.16, 1)
+sky_horizon_color = Color(0.18, 0.2, 0.24, 1)
+ground_bottom_color = Color(0.03, 0.03, 0.04, 1)
+ground_horizon_color = Color(0.12, 0.13, 0.15, 1)
+sun_angle_max = 6.0
+
+[sub_resource type="Sky" id="Sky_realista"]
+sky_material = SubResource("ProceduralSkyMaterial_realista")
+
+[sub_resource type="Environment" id="Environment_realista"]
+background_mode = 2
+sky = SubResource("Sky_realista")
+ambient_light_source = 3
+ambient_light_color = Color(0.28, 0.34, 0.45, 1)
+ambient_light_sky_contribution = 0.85
+ambient_light_energy = 1.05
+reflected_light_source = 2
+tonemap_mode = 2
+tonemap_exposure = 1.45
+tonemap_white = 6.0
+ssao_enabled = true
+ssao_radius = 1.2
+ssil_enabled = true
+ssil_radius = 2.0
+glow_enabled = true
+glow_intensity = 0.35
+glow_strength = 0.85
+glow_bloom = 0.08
+fog_enabled = true
+fog_light_color = Color(0.16, 0.19, 0.24, 1)
+fog_light_energy = 0.6
+fog_density = 0.012
+fog_sky_affect = 0.4
+volumetric_fog_density = 0.018
+volumetric_fog_albedo = Color(0.45, 0.5, 0.58, 1)
+volumetric_fog_emission_energy = 0.0
+volumetric_fog_anisotropy = 0.6
+volumetric_fog_length = 45.0
+adjustment_enabled = true
+adjustment_contrast = 1.05
+adjustment_saturation = 0.9
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_yprsv"]
 size = Vector3(64, 0.2, 66)
@@ -375,53 +418,6 @@ emission_energy_multiplier = 3.0
 radius = 0.1
 height = 0.2
 
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_realista"]
-sky_top_color = Color(0.07, 0.1, 0.16, 1)
-sky_horizon_color = Color(0.18, 0.2, 0.24, 1)
-ground_bottom_color = Color(0.03, 0.03, 0.04, 1)
-ground_horizon_color = Color(0.12, 0.13, 0.15, 1)
-sun_angle_max = 6.0
-sun_curve = 0.15
-
-[sub_resource type="Sky" id="Sky_realista"]
-sky_material = SubResource("ProceduralSkyMaterial_realista")
-
-[sub_resource type="Environment" id="Environment_realista"]
-background_mode = 2
-sky = SubResource("Sky_realista")
-ambient_light_source = 3
-ambient_light_color = Color(0.28, 0.34, 0.45, 1)
-ambient_light_sky_contribution = 0.85
-ambient_light_energy = 1.05
-reflected_light_source = 2
-tonemap_mode = 2
-tonemap_exposure = 1.45
-tonemap_white = 6.0
-ssao_enabled = true
-ssao_radius = 1.2
-ssao_intensity = 2.0
-ssil_enabled = true
-ssil_radius = 2.0
-sdfgi_enabled = false
-glow_enabled = true
-glow_intensity = 0.35
-glow_strength = 0.85
-glow_bloom = 0.08
-fog_enabled = true
-fog_light_color = Color(0.16, 0.19, 0.24, 1)
-fog_light_energy = 0.6
-fog_density = 0.012
-fog_sky_affect = 0.4
-volumetric_fog_enabled = false
-volumetric_fog_density = 0.018
-volumetric_fog_albedo = Color(0.45, 0.5, 0.58, 1)
-volumetric_fog_emission_energy = 0.0
-volumetric_fog_anisotropy = 0.6
-volumetric_fog_length = 45.0
-adjustment_enabled = true
-adjustment_contrast = 1.05
-adjustment_saturation = 0.9
-
 [sub_resource type="BoxShape3D" id="BoxShape3D_js1k3"]
 size = Vector3(64.4, 0.4, 66.4)
 
@@ -474,11 +470,10 @@ current = true
 light_color = Color(1, 0.96, 0.88, 1)
 light_energy = 6.0
 light_indirect_energy = 0.5
-light_volumetric_fog_energy = 1.0
 shadow_enabled = true
 spot_range = 22.0
-spot_angle = 28.0
 spot_attenuation = 1.2
+spot_angle = 28.0
 script = ExtResource("3_vfd54")
 
 [node name="ModeloLinterna" type="Node3D" parent="Jugador/Cabeza/Camera3D" unique_id=1778050110]
@@ -587,7 +582,6 @@ anchor_left = 0.33333334
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
-color = Color(1, 1, 1, 1)
 
 [node name="Sonar" type="Control" parent="CamaraVisor/Overlay" unique_id=1657263642]
 anchors_preset = 0
@@ -632,8 +626,6 @@ theme_override_font_sizes/font_size = 44
 text = "◇"
 horizontal_alignment = 1
 vertical_alignment = 1
-
-
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=1369451678]
 
@@ -724,6 +716,7 @@ text = "MENU PRINCIPAL"
 [node name="PanelGraficos" type="PanelContainer" parent="HUD/MenuPausa/ContenedorPausa" unique_id=2129364436]
 visible = false
 layout_mode = 1
+anchors_preset = 6
 anchor_left = 1.0
 anchor_top = 0.5
 anchor_right = 1.0
@@ -740,7 +733,7 @@ layout_mode = 2
 theme_override_constants/separation = 10
 script = ExtResource("17_ctrfg")
 
-[node name="LblTituloAjustes" type="Label" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox"]
+[node name="LblTituloAjustes" type="Label" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox" unique_id=353993130]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "AJUSTES"
@@ -756,20 +749,20 @@ custom_minimum_size = Vector2(340, 42)
 layout_mode = 2
 text = "Gráficos"
 
-[node name="Separador" type="HSeparator" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox"]
+[node name="Separador" type="HSeparator" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox" unique_id=1424630068]
 layout_mode = 2
 
-[node name="AjusteSensibilidad" type="VBoxContainer" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox"]
+[node name="AjusteSensibilidad" type="VBoxContainer" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox" unique_id=2035088978]
 layout_mode = 2
 theme_override_constants/separation = 6
 script = ExtResource("21_sens")
 
-[node name="LblSensibilidad" type="Label" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/AjusteSensibilidad"]
+[node name="LblSensibilidad" type="Label" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/AjusteSensibilidad" unique_id=1514099172]
 layout_mode = 2
 text = "SENSIBILIDAD DE CÁMARA"
 horizontal_alignment = 1
 
-[node name="HSliderSensibilidad" type="HSlider" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/AjusteSensibilidad"]
+[node name="HSliderSensibilidad" type="HSlider" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/AjusteSensibilidad" unique_id=937747017]
 custom_minimum_size = Vector2(340, 24)
 layout_mode = 2
 min_value = 0.25
@@ -777,7 +770,7 @@ max_value = 2.5
 step = 0.05
 value = 1.0
 
-[node name="LblValor" type="Label" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/AjusteSensibilidad"]
+[node name="LblValor" type="Label" parent="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/AjusteSensibilidad" unique_id=2135587023]
 layout_mode = 2
 text = "Sensibilidad: 1.00x"
 horizontal_alignment = 1
@@ -1197,7 +1190,6 @@ mesh = SubResource("SphereMesh_s4prx")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.6500006)
 light_color = Color(1, 0.76, 0.48, 1)
 light_energy = 1.4
-light_indirect_energy = 1.0
 shadow_enabled = true
 omni_range = 9.0
 omni_attenuation = 1.5
@@ -1217,7 +1209,6 @@ mesh = SubResource("SphereMesh_rjxt2")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6499996, 0, 0)
 light_color = Color(1, 0.68, 0.42, 1)
 light_energy = 1.6
-light_indirect_energy = 1.0
 shadow_enabled = true
 omni_range = 11.0
 omni_attenuation = 1.5
@@ -1237,7 +1228,6 @@ mesh = SubResource("SphereMesh_it2jl")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.6500006)
 light_color = Color(0.62, 0.82, 1, 1)
 light_energy = 1.2
-light_indirect_energy = 1.0
 omni_range = 10.0
 omni_attenuation = 1.6
 
@@ -1256,7 +1246,6 @@ mesh = SubResource("SphereMesh_rgt0s")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6499996, 0, 0)
 light_color = Color(1, 0.68, 0.42, 1)
 light_energy = 1.6
-light_indirect_energy = 1.0
 shadow_enabled = true
 omni_range = 11.0
 omni_attenuation = 1.5
@@ -1275,7 +1264,6 @@ mesh = SubResource("SphereMesh_mcf2g")
 [node name="Luz" type="OmniLight3D" parent="Sala_0/Bombillo_Salida" unique_id=1857852334]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.6499996)
 light_color = Color(0.45, 1, 0.58, 1)
-light_energy = 1.0
 light_indirect_energy = 0.8
 omni_range = 9.0
 omni_attenuation = 1.6
@@ -1348,28 +1336,27 @@ mesh = SubResource("BoxMesh_cas_puerta")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
 shape = SubResource("BoxShape_casillero")
 
-[node name="Pista_1" type="Node3D" parent="Sala_0"]
+[node name="Pista_1" type="Node3D" parent="Sala_0" unique_id=545876016]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.5, 1.7, -36.5)
 script = ExtResource("19_pista")
-indice_senuelo = 1
 texto_pista = "REGISTRO 01 · CONSUMO ANÓMALO"
 
-[node name="Pista_2" type="Node3D" parent="Sala_0"]
+[node name="Pista_2" type="Node3D" parent="Sala_0" unique_id=1120472807]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.5, 1.7, -36.5)
 script = ExtResource("19_pista")
 indice_senuelo = 2
 texto_pista = "REGISTRO 02 · CABLE SIN SEÑAL"
 
-[node name="Pista_3" type="Node3D" parent="Sala_0"]
+[node name="Pista_3" type="Node3D" parent="Sala_0" unique_id=654643095]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 1.7, -6)
 script = ExtResource("19_pista")
 indice_senuelo = 3
 texto_pista = "REGISTRO 03 · RELÉ DESCONECTADO"
 
-[node name="EventosAmbiente" type="Node" parent="."]
+[node name="EventosAmbiente" type="Node" parent="." unique_id=382615797]
 script = ExtResource("20_ambient")
 
-[node name="EfectosCamara" type="Node" parent="."]
+[node name="EfectosCamara" type="Node" parent="." unique_id=1138051729]
 script = ExtResource("23_efectos")
 
 [connection signal="pressed" from="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox/BotonCambiarGraficos" to="HUD/MenuPausa/ContenedorPausa/PanelGraficos/VBox" method="_on_boton_cambiar_graficos_pressed"]

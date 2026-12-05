@@ -611,42 +611,43 @@ func _preparar_malla_enemigo() -> void:
 	_mallas_enemigo.clear()
 
 	var torso := CapsuleMesh.new()
-	torso.radius = 0.38
-	torso.height = 1.5
+	torso.radius = 0.24
+	torso.height = 1.65
 	var cabeza := SphereMesh.new()
-	cabeza.radius = 0.32
-	cabeza.height = 0.64
+	cabeza.radius = 0.27
+	cabeza.height = 0.54
 	var hombros := BoxMesh.new()
-	hombros.size = Vector3(1.05, 0.18, 0.38)
+	hombros.size = Vector3(0.78, 0.14, 0.3)
 	var caderas := BoxMesh.new()
-	caderas.size = Vector3(0.72, 0.18, 0.34)
+	caderas.size = Vector3(0.5, 0.14, 0.26)
 	var brazo := CapsuleMesh.new()
-	brazo.radius = 0.12
-	brazo.height = 1.35
+	brazo.radius = 0.085
+	brazo.height = 1.55
 	var pierna := CapsuleMesh.new()
-	pierna.radius = 0.16
-	pierna.height = 1.1
+	pierna.radius = 0.12
+	pierna.height = 1.25
 
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Tronco", torso, Vector3(0, 0.8, 0)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Hombros", hombros, Vector3(0, 1.45, 0)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Cabeza", cabeza, Vector3(0, 2.0, 0)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Caderas", caderas, Vector3(0, 0.05, 0)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "BrazoIzq", brazo, Vector3(-0.58, 0.75, 0), Vector3(0, 0, 12)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "BrazoDer", brazo, Vector3(0.58, 0.75, 0), Vector3(0, 0, -12)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "PiernaIzq", pierna, Vector3(-0.2, -0.45, 0)))
-	_mallas_enemigo.append(_crear_parte_enemigo(forma, "PiernaDer", pierna, Vector3(0.2, -0.45, 0)))
+	# Figura delgada y encorvada (sin modelos externos por ahora).
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Tronco", torso, Vector3(0, 0.95, -0.18), Vector3(25, 0, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Hombros", hombros, Vector3(0, 1.52, -0.32), Vector3(18, 0, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Cabeza", cabeza, Vector3(0, 1.95, -0.48), Vector3(18, 0, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "Caderas", caderas, Vector3(0, 0.05, -0.04)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "BrazoIzq", brazo, Vector3(-0.48, 0.78, -0.18), Vector3(12, 0, 10)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "BrazoDer", brazo, Vector3(0.48, 0.78, -0.18), Vector3(12, 0, -10)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "PiernaIzq", pierna, Vector3(-0.16, -0.52, 0)))
+	_mallas_enemigo.append(_crear_parte_enemigo(forma, "PiernaDer", pierna, Vector3(0.16, -0.52, 0)))
 
 	# Ojos rojos apagados por defecto: entidad.gd los enciende solo si te ve.
 	var ojo_mesh := SphereMesh.new()
-	ojo_mesh.radius = 0.055
-	ojo_mesh.height = 0.11
+	ojo_mesh.radius = 0.05
+	ojo_mesh.height = 0.1
 	var mat_ojos := StandardMaterial3D.new()
 	mat_ojos.albedo_color = Color(1.0, 0.05, 0.05, 1)
 	mat_ojos.emission = Color(1.0, 0.02, 0.02, 1)
 	mat_ojos.emission_enabled = true
 	mat_ojos.emission_energy_multiplier = 4.0
-	var ojo_izq := _crear_parte_enemigo(forma, "OjoIzq", ojo_mesh, Vector3(-0.12, 2.05, -0.28))
-	var ojo_der := _crear_parte_enemigo(forma, "OjoDer", ojo_mesh, Vector3(0.12, 2.05, -0.28))
+	var ojo_izq := _crear_parte_enemigo(forma, "OjoIzq", ojo_mesh, Vector3(-0.1, 1.98, -0.74), Vector3(18, 0, 0))
+	var ojo_der := _crear_parte_enemigo(forma, "OjoDer", ojo_mesh, Vector3(0.1, 1.98, -0.74), Vector3(18, 0, 0))
 	ojo_izq.material_override = mat_ojos
 	ojo_der.material_override = mat_ojos
 	ojo_izq.visible = false

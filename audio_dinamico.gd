@@ -72,20 +72,10 @@ func _actualizar_estatica(delta: float):
 
 	player_estatica.volume_db = lerpf(player_estatica.volume_db, objetivo_db, clampf(delta * 8.0, 0.0, 1.0))
 
-func _actualizar_pasos(delta: float):
-	if not player_pasos or agachado or velocidad_jugador < 0.5:
-		temporizador_pasos = 0.0
-		return
-
-	var es_corriendo: bool = velocidad_jugador > 5.2
-	var intervalo: float = intervalo_correr if es_corriendo else intervalo_caminar
-
-	temporizador_pasos += delta
-	if temporizador_pasos >= intervalo:
-		temporizador_pasos = 0.0
-		player_pasos.pitch_scale = randf_range(0.94, 1.06)
-		player_pasos.volume_db = -3.0 if es_corriendo else -11.0
-		player_pasos.play()
+func _actualizar_pasos(_delta: float):
+	# Pasos desactivados: solo se usa estática.
+	temporizador_pasos = 0.0
+	return
 
 func establecer_persecucion(activa: bool):
 	en_persecucion = activa
@@ -99,26 +89,37 @@ func actualizar_movimiento_jugador(velocidad: float, esta_agachado: bool):
 	velocidad_jugador = velocidad
 	agachado = esta_agachado
 
-func reproducir_ruido_entidad(nivel: float, _posicion: Vector3) -> void:
+func reproducir_ruido_entidad(nivel: float, posicion: Vector3) -> void:
 	if _snd_entidad == null or _snd_entidad.stream == null:
 		return
-	_snd_entidad.pitch_scale = randf_range(0.92, 1.08)
-	_snd_entidad.volume_db = lerpf(-24.0, -9.0, clampf(nivel, 0.0, 1.0))
+	# Estática de la criatura: más fuerte cerca, inaudible lejos.
+	var jugador = get_tree().get_first_node_in_group("jugador")
+	if jugador == null:
+		return
+	var distancia: float = jugador.global_position.distance_to(posicion)
+	var distancia_max: float = 14.0
+	if distancia > distancia_max:
+		return
+	var cercania: float = 1.0 - clampf(distancia / distancia_max, 0.0, 1.0)
+	# curva suave para que se note sobre todo cuando está cerca
+	cercania = cercania * cercania
+	_snd_entidad.pitch_scale = randf_range(0.95, 1.05)
+	_snd_entidad.volume_db = lerpf(-40.0, -8.0, clampf(cercania * clampf(nivel, 0.2, 1.0), 0.0, 1.0))
 	_snd_entidad.play()
 
 func _crear_paso_entidad() -> AudioStreamWAV:
-	# Golpe bajo y apagado: suena a criatura moviéndose, no a paso del jugador.
+	# Estática corta: presencia de la criatura (sin pasos).
 	var sample_rate: int = 22050
-	var dur: float = 0.16
+	var dur: float = 0.22
 	var length: int = int(sample_rate * dur)
 	var data := PackedByteArray()
 	data.resize(length * 2)
 	for i in range(length):
 		var t: float = float(i) / float(sample_rate)
-		var fase: float = TAU * (72.0 * t - 30.0 * t * t)
-		var tono: float = sin(fase) * exp(-t * 20.0) * 0.55
-		var ruido: float = randf_range(-1.0, 1.0) * exp(-t * 45.0) * 0.18
-		var val: int = int(clampf(tono + ruido, -1.0, 1.0) * 32767.0)
+		var env: float = exp(-t * 10.0)
+		var ruido: float = randf_range(-1.0, 1.0) * env * 0.75
+		var chispa: float = sin(TAU * 55.0 * t) * exp(-t * 18.0) * 0.12
+		var val: int = int(clampf(ruido + chispa, -1.0, 1.0) * 32767.0)
 		data[i * 2] = val & 0xFF
 		data[i * 2 + 1] = (val >> 8) & 0xFF
 	var wav := AudioStreamWAV.new()
