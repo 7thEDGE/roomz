@@ -65,6 +65,26 @@ var _modelo_reloj: Node3D = null
 var _croquis_panel: Control = null
 var _croquis_visible: bool = false
 var _croquis_mostrar_salida_casilleros: bool = false
+var _pantalla_reloj: MeshInstance3D = null
+var _mat_pantalla_reloj: StandardMaterial3D = null
+var _reloj_energia: float = 15.0
+var _reloj_energia_max: float = 15.0
+var _reloj_recarga: float = 4.0
+var _reloj_usando: bool = false
+var _reloj_agotado: bool = false
+var _reloj_anim_t: float = 0.0
+var _reloj_pos_alta: Vector3 = Vector3.ZERO
+var _reloj_pos_baja: Vector3 = Vector3.ZERO
+var _reloj_rot_alta: Vector3 = Vector3.ZERO
+var _reloj_rot_baja: Vector3 = Vector3.ZERO
+var _tiempo_restante_sala: float = 0.0
+var _croquis_mapa: Control = null
+var _croquis_lbl_titulo: Label = null
+var _croquis_lbl_tiempo: Label = null
+var _croquis_lbl_modulos: Label = null
+var _croquis_pool: Array[ColorRect] = []
+var _croquis_marca_jugador: ColorRect = null
+var _croquis_bordes: Array[ColorRect] = []
 var _animando_muerte: bool = false
 # Cruceta central
 var _cruceta: Control = null
@@ -94,6 +114,14 @@ var _terminales_activos: Array = []
 var _tiempo_texto_objeto: float = 0.0
 var mat_enemigo_oscuro: StandardMaterial3D = null
 var mat_enemigo_claro: StandardMaterial3D = null
+var mat_enemigo_revelado: StandardMaterial3D = null
+var _criatura_revelada: bool = false
+var _material_revelado_aplicado: bool = false
+var _panel_entidad: Control = null
+var _entidad_icono: TextureRect = null
+var _entidad_nombre: Label = null
+var _entidad_desc: Label = null
+var _entidad_estado: Label = null
 
 # Pistas escaneables con el visor (señales residuales).
 var _pistas: Array = []
@@ -160,6 +188,7 @@ func _ready():
 	call_deferred("_crear_texto_toma_objeto")
 	call_deferred("_crear_modelo_reloj")
 	call_deferred("_crear_croquis_reloj")
+	call_deferred("_preparar_panel_entidad")
 	# Los grupos se asignan aquí (no se serializan de forma fiable desde el editor).
 	if jugador and not jugador.is_in_group("jugador"):
 		jugador.add_to_group("jugador")
@@ -387,12 +416,12 @@ func _preparar_hud_objeto() -> void:
 	_icono_obj_linterna = _crear_icono_objeto_linterna()
 	_icono_obj_reloj = _crear_icono_objeto_reloj()
 
-	# Estilo tipo Dead by Daylight: objeto en la parte inferior derecha.
+	# HUD del objeto: cuadro chico abajo-izquierda, icono grande y barra al lado.
 	_fondo_objeto = ColorRect.new()
 	_fondo_objeto.name = "FondoObjeto"
 	_fondo_objeto.color = Color(0.02, 0.03, 0.03, 0.18)
 	_fondo_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_anclar_abajo_derecha(_fondo_objeto, -190.0, -132.0, -24.0, -18.0)
+	_anclar_abajo_izquierda(_fondo_objeto, 14.0, -96.0, 178.0, -14.0)
 	hud.add_child(_fondo_objeto)
 
 	_icono_objeto = TextureRect.new()
@@ -400,18 +429,18 @@ func _preparar_hud_objeto() -> void:
 	_icono_objeto.texture = _icono_obj_caja
 	_icono_objeto.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_icono_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_anclar_abajo_derecha(_icono_objeto, -150.0, -118.0, -86.0, -54.0)
+	_anclar_abajo_izquierda(_icono_objeto, 20.0, -90.0, 96.0, -14.0)
 	hud.add_child(_icono_objeto)
 
 	_lbl_tecla_objeto = Label.new()
 	_lbl_tecla_objeto.name = "LblTeclaObjeto"
 	_lbl_tecla_objeto.text = "RMB"
-	_lbl_tecla_objeto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_tecla_objeto.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_lbl_tecla_objeto.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_lbl_tecla_objeto.add_theme_font_size_override("font_size", 11)
+	_lbl_tecla_objeto.add_theme_font_size_override("font_size", 12)
 	_lbl_tecla_objeto.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95, 1))
 	_lbl_tecla_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_anclar_abajo_derecha(_lbl_tecla_objeto, -82.0, -96.0, -34.0, -72.0)
+	_anclar_abajo_izquierda(_lbl_tecla_objeto, 104.0, -88.0, 170.0, -64.0)
 	hud.add_child(_lbl_tecla_objeto)
 
 	_barra_objeto = ProgressBar.new()
@@ -421,20 +450,20 @@ func _preparar_hud_objeto() -> void:
 	_barra_objeto.value = 0.0
 	_barra_objeto.show_percentage = false
 	_barra_objeto.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_anclar_abajo_derecha(_barra_objeto, -176.0, -44.0, -38.0, -32.0)
+	_anclar_abajo_izquierda(_barra_objeto, 104.0, -60.0, 170.0, -46.0)
 	hud.add_child(_barra_objeto)
 
 	# La etiqueta de texto del objeto queda como pista contextual pequeña.
 	if lbl_objeto:
-		lbl_objeto.anchor_left = 1.0
+		lbl_objeto.anchor_left = 0.0
 		lbl_objeto.anchor_top = 1.0
-		lbl_objeto.anchor_right = 1.0
+		lbl_objeto.anchor_right = 0.0
 		lbl_objeto.anchor_bottom = 1.0
-		lbl_objeto.offset_left = -360.0
-		lbl_objeto.offset_top = -164.0
-		lbl_objeto.offset_right = -24.0
-		lbl_objeto.offset_bottom = -138.0
-		lbl_objeto.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lbl_objeto.offset_left = 14.0
+		lbl_objeto.offset_top = -128.0
+		lbl_objeto.offset_right = 340.0
+		lbl_objeto.offset_bottom = -102.0
+		lbl_objeto.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		lbl_objeto.add_theme_font_size_override("font_size", 12)
 
 func _crear_icono_objeto_caja() -> Texture2D:
@@ -480,48 +509,118 @@ func _crear_modelo_reloj() -> void:
 	var cam := get_node_or_null("Jugador/Cabeza/Camera3D")
 	if cam == null:
 		return
+	# Smartwatch digital cuadrado, se sostiene derecho frente a la cara.
 	_modelo_reloj = Node3D.new()
 	_modelo_reloj.name = "ModeloReloj"
-	_modelo_reloj.position = Vector3(0.28, -0.28, -0.55)
-	_modelo_reloj.rotation_degrees = Vector3(-20, -25, 10)
+	_modelo_reloj.scale = Vector3(1.7, 1.7, 1.7)
+	_reloj_pos_alta = Vector3(0.0, -0.10, -0.40)
+	_reloj_pos_baja = _reloj_pos_alta + Vector3(0.10, -0.34, 0.06)
+	_reloj_rot_alta = Vector3(deg_to_rad(-90.0), 0.0, 0.0)
+	_reloj_rot_baja = Vector3(deg_to_rad(-55.0), deg_to_rad(-18.0), deg_to_rad(10.0))
+	_modelo_reloj.position = _reloj_pos_baja
+	_modelo_reloj.rotation = _reloj_rot_baja
 	_modelo_reloj.visible = false
 	cam.add_child(_modelo_reloj)
 
+	# Materiales.
+	var mat_carcasa := StandardMaterial3D.new()
+	mat_carcasa.albedo_color = Color(0.16, 0.17, 0.19, 1.0)
+	mat_carcasa.metallic = 0.85
+	mat_carcasa.roughness = 0.32
+	var mat_bisel := StandardMaterial3D.new()
+	mat_bisel.albedo_color = Color(0.05, 0.05, 0.06, 1.0)
+	mat_bisel.metallic = 0.7
+	mat_bisel.roughness = 0.2
+	var mat_correa := StandardMaterial3D.new()
+	mat_correa.albedo_color = Color(0.07, 0.07, 0.08, 1.0)
+	mat_correa.roughness = 0.9
+	var mat_metal := StandardMaterial3D.new()
+	mat_metal.albedo_color = Color(0.55, 0.56, 0.6, 1.0)
+	mat_metal.metallic = 0.9
+	mat_metal.roughness = 0.25
+
+	# Carcasa principal.
 	var cuerpo := MeshInstance3D.new()
+	cuerpo.name = "Carcasa"
 	var box := BoxMesh.new()
-	box.size = Vector3(0.16, 0.06, 0.2)
+	box.size = Vector3(0.18, 0.05, 0.18)
 	cuerpo.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.12, 0.12, 0.14, 1.0)
-	mat.metallic = 0.2
-	mat.roughness = 0.6
-	cuerpo.material_override = mat
+	cuerpo.material_override = mat_carcasa
 	_modelo_reloj.add_child(cuerpo)
 
+	# Bisel frontal (marco alrededor de la pantalla).
+	for lado in [-1.0, 1.0]:
+		var b1 := MeshInstance3D.new()
+		var bm1 := BoxMesh.new(); bm1.size = Vector3(0.19, 0.012, 0.012)
+		b1.mesh = bm1
+		b1.position = Vector3(0, 0.028, 0.089 * lado)
+		b1.material_override = mat_bisel
+		_modelo_reloj.add_child(b1)
+		var b2 := MeshInstance3D.new()
+		var bm2 := BoxMesh.new(); bm2.size = Vector3(0.012, 0.012, 0.166)
+		b2.mesh = bm2
+		b2.position = Vector3(0.089 * lado, 0.028, 0)
+		b2.material_override = mat_bisel
+		_modelo_reloj.add_child(b2)
+
+	# Pantalla digital.
 	var pantalla := MeshInstance3D.new()
-	var pbox := BoxMesh.new(); pbox.size = Vector3(0.12, 0.01, 0.14)
+	pantalla.name = "PantallaReloj"
+	var pbox := BoxMesh.new(); pbox.size = Vector3(0.14, 0.01, 0.14)
 	pantalla.mesh = pbox
-	pantalla.position = Vector3(0, 0.035, 0)
-	var matp := StandardMaterial3D.new()
-	matp.albedo_color = Color(0.2, 0.9, 0.75, 1.0)
-	matp.emission_enabled = true
-	matp.emission = Color(0.2, 0.9, 0.75, 1.0)
-	matp.emission_energy_multiplier = 1.5
-	pantalla.material_override = matp
+	pantalla.position = Vector3(0, 0.03, 0)
+	_mat_pantalla_reloj = StandardMaterial3D.new()
+	_mat_pantalla_reloj.albedo_color = Color(0.01, 0.02, 0.02, 1.0)
+	_mat_pantalla_reloj.emission_enabled = true
+	_mat_pantalla_reloj.emission = Color(0.2, 0.9, 0.75, 1.0)
+	_mat_pantalla_reloj.emission_energy_multiplier = 0.0
+	pantalla.material_override = _mat_pantalla_reloj
 	_modelo_reloj.add_child(pantalla)
+	_pantalla_reloj = pantalla
 
-	var correa1 := MeshInstance3D.new()
-	var c1 := BoxMesh.new(); c1.size = Vector3(0.12, 0.02, 0.14)
-	correa1.mesh = c1
-	correa1.position = Vector3(0, -0.01, 0.17)
-	var matc := StandardMaterial3D.new()
-	matc.albedo_color = Color(0.08, 0.08, 0.09, 1.0)
-	correa1.material_override = matc
-	_modelo_reloj.add_child(correa1)
+	# Cristal encima.
+	var cristal := MeshInstance3D.new()
+	var gm := BoxMesh.new(); gm.size = Vector3(0.15, 0.004, 0.15)
+	cristal.mesh = gm
+	cristal.position = Vector3(0, 0.038, 0)
+	var mat_glass := StandardMaterial3D.new()
+	mat_glass.albedo_color = Color(0.7, 0.85, 0.85, 0.1)
+	mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_glass.metallic = 0.6
+	mat_glass.roughness = 0.05
+	cristal.material_override = mat_glass
+	_modelo_reloj.add_child(cristal)
 
-	var correa2 := correa1.duplicate()
-	correa2.position = Vector3(0, -0.01, -0.17)
-	_modelo_reloj.add_child(correa2)
+	# Botones laterales (corona y botón).
+	var corona := MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = 0.016; cm.bottom_radius = 0.016; cm.height = 0.03
+	corona.mesh = cm
+	corona.position = Vector3(0.1, 0, -0.04)
+	corona.rotation_degrees = Vector3(0, 0, 90)
+	corona.material_override = mat_metal
+	_modelo_reloj.add_child(corona)
+	var boton := MeshInstance3D.new()
+	var btm := CylinderMesh.new(); btm.top_radius = 0.011; btm.bottom_radius = 0.011; btm.height = 0.02
+	boton.mesh = btm
+	boton.position = Vector3(0.1, 0, 0.05)
+	boton.rotation_degrees = Vector3(0, 0, 90)
+	boton.material_override = mat_metal
+	_modelo_reloj.add_child(boton)
+
+	# Correa arriba/abajo con hebilla.
+	for zz in [0.15, -0.15]:
+		var correa := MeshInstance3D.new()
+		var c1 := BoxMesh.new(); c1.size = Vector3(0.1, 0.02, 0.12)
+		correa.mesh = c1
+		correa.position = Vector3(0, -0.01, zz)
+		correa.material_override = mat_correa
+		_modelo_reloj.add_child(correa)
+	var hebilla := MeshInstance3D.new()
+	var hm := BoxMesh.new(); hm.size = Vector3(0.08, 0.015, 0.025)
+	hebilla.mesh = hm
+	hebilla.position = Vector3(0, -0.01, 0.225)
+	hebilla.material_override = mat_metal
+	_modelo_reloj.add_child(hebilla)
 
 func _crear_croquis_reloj() -> void:
 	if _croquis_panel != null and is_instance_valid(_croquis_panel):
@@ -531,118 +630,261 @@ func _crear_croquis_reloj() -> void:
 		return
 	_croquis_panel = Control.new()
 	_croquis_panel.name = "CroquisReloj"
-	_croquis_panel.anchor_left = 0.5
-	_croquis_panel.anchor_top = 0.5
-	_croquis_panel.anchor_right = 0.5
-	_croquis_panel.anchor_bottom = 0.5
-	_croquis_panel.offset_left = -180
-	_croquis_panel.offset_top = -140
-	_croquis_panel.offset_right = 180
-	_croquis_panel.offset_bottom = 140
 	_croquis_panel.visible = false
 	_croquis_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(_croquis_panel)
 
 	var fondo := ColorRect.new()
 	fondo.name = "Fondo"
-	fondo.color = Color(0.02, 0.05, 0.04, 0.88)
+	fondo.color = Color(0.01, 0.06, 0.04, 0.93)
 	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_croquis_panel.add_child(fondo)
 
 	var borde := ColorRect.new()
-	borde.color = Color(0.2, 0.9, 0.7, 0.15)
+	borde.name = "Borde"
+	borde.color = Color(0.2, 0.9, 0.7, 0.18)
 	borde.set_anchors_preset(Control.PRESET_FULL_RECT)
-	borde.offset_left = 4; borde.offset_top = 4; borde.offset_right = -4; borde.offset_bottom = -4
+	borde.offset_left = 3; borde.offset_top = 3; borde.offset_right = -3; borde.offset_bottom = -3
 	borde.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_croquis_panel.add_child(borde)
 
-	var titulo := Label.new()
-	titulo.name = "Titulo"
-	titulo.text = "RELOJ / CROQUIS"
-	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	titulo.position = Vector2(0, 8)
-	titulo.size = Vector2(360, 24)
-	titulo.add_theme_font_size_override("font_size", 16)
-	titulo.add_theme_color_override("font_color", Color(0.35, 1.0, 0.8, 1))
-	_croquis_panel.add_child(titulo)
+	_croquis_lbl_titulo = Label.new()
+	_croquis_lbl_titulo.name = "Titulo"
+	_croquis_lbl_titulo.text = "RELOJ"
+	_croquis_lbl_titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_croquis_lbl_titulo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_croquis_lbl_titulo.add_theme_color_override("font_color", Color(0.35, 1.0, 0.8, 1))
+	_croquis_panel.add_child(_croquis_lbl_titulo)
 
-	var mapa := Control.new()
-	mapa.name = "Mapa"
-	mapa.position = Vector2(30, 42)
-	mapa.size = Vector2(300, 180)
-	mapa.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_croquis_panel.add_child(mapa)
+	_croquis_lbl_tiempo = Label.new()
+	_croquis_lbl_tiempo.name = "Tiempo"
+	_croquis_lbl_tiempo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_croquis_lbl_tiempo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_croquis_lbl_tiempo.add_theme_color_override("font_color", Color(0.55, 1.0, 0.85, 1))
+	_croquis_panel.add_child(_croquis_lbl_tiempo)
+
+	_croquis_lbl_modulos = Label.new()
+	_croquis_lbl_modulos.name = "Modulos"
+	_croquis_lbl_modulos.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_croquis_lbl_modulos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_croquis_lbl_modulos.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35, 1))
+	_croquis_panel.add_child(_croquis_lbl_modulos)
+
+	_croquis_mapa = Control.new()
+	_croquis_mapa.name = "Mapa"
+	_croquis_mapa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_croquis_panel.add_child(_croquis_mapa)
 
 	var marco := ColorRect.new()
-	marco.color = Color(0.12, 0.3, 0.25, 0.25)
+	marco.name = "MarcoMapa"
+	marco.color = Color(0.1, 0.3, 0.22, 0.3)
 	marco.set_anchors_preset(Control.PRESET_FULL_RECT)
 	marco.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mapa.add_child(marco)
+	_croquis_mapa.add_child(marco)
 
-	var lbl := Label.new()
-	lbl.name = "Leyenda"
-	lbl.position = Vector2(16, 228)
-	lbl.size = Vector2(330, 40)
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color(0.75, 0.95, 0.85, 1))
-	lbl.text = "Punto verde: casilleros / Punto rojo: salida\n(El reloj no revela el puzzle)"
-	_croquis_panel.add_child(lbl)
+	# Pool fijo de marcas: se mueven/reutilizan, nunca se crean por frame.
+	for i in range(40):
+		var pm := ColorRect.new()
+		pm.name = "MarcaI%d" % i
+		pm.visible = false
+		pm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_croquis_mapa.add_child(pm)
+		_croquis_pool.append(pm)
+	_croquis_marca_jugador = ColorRect.new()
+	_croquis_marca_jugador.name = "MarcaJugador"
+	_croquis_marca_jugador.color = Color(0.85, 0.97, 1.0, 1.0)
+	_croquis_marca_jugador.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_croquis_mapa.add_child(_croquis_marca_jugador)
+	for i in range(4):
+		var lb := ColorRect.new()
+		lb.name = "Borde%d" % i
+		lb.color = Color(0.25, 0.75, 0.55, 0.45)
+		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_croquis_mapa.add_child(lb)
+		_croquis_bordes.append(lb)
 
 func _al_croquis_revelado(mostrar: bool, incluir_casilleros_y_salida: bool, _revelar_puzzle: bool) -> void:
-	# Toggle: si ya está visible, ocultar.
-	if mostrar and _croquis_visible:
-		_croquis_visible = false
-	else:
-		_croquis_visible = mostrar
 	_croquis_mostrar_salida_casilleros = incluir_casilleros_y_salida
+	if not mostrar:
+		_croquis_visible = false
 	_actualizar_croquis_reloj()
+
+func _actualizar_reloj(delta: float, tipo: int, con_camara: bool) -> void:
+	if _modelo_reloj == null or not is_instance_valid(_modelo_reloj):
+		_crear_modelo_reloj()
+		if _modelo_reloj == null:
+			return
+	var visible_obj: bool = tipo == 2 and _ya_entro and not con_camara and jugador != null and not bool(jugador.oculto)
+	_modelo_reloj.visible = visible_obj
+	if not visible_obj:
+		_reloj_usando = false
+		_croquis_visible = false
+		_reloj_energia = minf(_reloj_energia_max, _reloj_energia + delta * _reloj_recarga)
+		_actualizar_croquis_reloj()
+		return
+
+	# Mantener presionado para usarlo (no alternar).
+	var quiere: bool = Input.is_action_pressed("accion_principal")
+	if not quiere:
+		_reloj_agotado = false
+	_reloj_usando = quiere and _reloj_energia > 0.0 and not _reloj_agotado
+	if _reloj_usando:
+		_reloj_anim_t += delta
+		_reloj_energia = maxf(0.0, _reloj_energia - delta)
+		if _reloj_energia <= 0.0:
+			_reloj_agotado = true
+			_reloj_usando = false
+	else:
+		_reloj_anim_t = 0.0
+		_reloj_energia = minf(_reloj_energia_max, _reloj_energia + delta * _reloj_recarga)
+
+	# Animación de subir/bajar frente a la cara.
+	var pos_obj: Vector3 = _reloj_pos_alta if _reloj_usando else _reloj_pos_baja
+	var rot_obj: Vector3 = _reloj_rot_alta if _reloj_usando else _reloj_rot_baja
+	var vel: float = clampf(11.0 * delta, 0.0, 1.0)
+	_modelo_reloj.position = _modelo_reloj.position.lerp(pos_obj, vel)
+	_modelo_reloj.rotation = _modelo_reloj.rotation.lerp(rot_obj, vel)
+
+	# Pantalla: negra al subir, parpadeo al encender, luego contenido.
+	var encendida: bool = _reloj_usando and _reloj_anim_t > 0.55
+	if _mat_pantalla_reloj:
+		if encendida:
+			var flick: float = 0.75 + 0.25 * sin(_reloj_anim_t * 70.0) + randf() * 0.35
+			_mat_pantalla_reloj.albedo_color = Color(0.15, 0.85, 0.65, 1.0)
+			_mat_pantalla_reloj.emission_energy_multiplier = flick * 2.2
+		elif _reloj_usando and _reloj_anim_t > 0.35:
+			_mat_pantalla_reloj.albedo_color = Color(0.05, 0.3, 0.22, 1.0)
+			_mat_pantalla_reloj.emission_energy_multiplier = randf() * 1.5
+		else:
+			_mat_pantalla_reloj.albedo_color = Color(0.01, 0.02, 0.02, 1.0)
+			_mat_pantalla_reloj.emission_energy_multiplier = 0.0
+	_croquis_visible = encendida
+	_actualizar_croquis_reloj()
+	# La barra del HUD debe seguir la energía en tiempo real.
+	_actualizar_hud_objeto()
 
 func _actualizar_croquis_reloj() -> void:
 	if _croquis_panel == null or not is_instance_valid(_croquis_panel):
 		return
-	_croquis_panel.visible = _croquis_visible and _ya_entro
-	var mapa := _croquis_panel.get_node_or_null("Mapa") as Control
+	var mostrar: bool = _croquis_visible and _ya_entro and _modelo_reloj != null and _modelo_reloj.visible
+	_croquis_panel.visible = mostrar
+	if not mostrar:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or _pantalla_reloj == null or not is_instance_valid(_pantalla_reloj):
+		return
+	# Rect exacto de la pantalla 3D del reloj proyectada a pantalla.
+	var xf := _pantalla_reloj.global_transform
+	var hx: float = 0.07
+	var hz: float = 0.07
+	var puntos: Array[Vector3] = [
+		xf * Vector3(-hx, 0.005, -hz),
+		xf * Vector3(hx, 0.005, -hz),
+		xf * Vector3(-hx, 0.005, hz),
+		xf * Vector3(hx, 0.005, hz)
+	]
+	var minv := Vector2(INF, INF)
+	var maxv := Vector2(-INF, -INF)
+	for p in puntos:
+		var sp: Vector2 = cam.unproject_position(p)
+		minv.x = minf(minv.x, sp.x); minv.y = minf(minv.y, sp.y)
+		maxv.x = maxf(maxv.x, sp.x); maxv.y = maxf(maxv.y, sp.y)
+	var inset: float = 2.0
+	_croquis_panel.position = minv + Vector2(inset, inset)
+	_croquis_panel.size = (maxv - minv) - Vector2(inset * 2.0, inset * 2.0)
+	var w: float = _croquis_panel.size.x
+	var h: float = _croquis_panel.size.y
+	if w < 40.0 or h < 40.0:
+		return
+	# Layout interno escalado al tamaño de la pantalla del reloj.
+	if _croquis_lbl_titulo:
+		_croquis_lbl_titulo.position = Vector2(0, h * 0.01)
+		_croquis_lbl_titulo.size = Vector2(w, h * 0.1)
+		_croquis_lbl_titulo.add_theme_font_size_override("font_size", maxi(8, int(h * 0.07)))
+		var hora_sistema := Time.get_time_dict_from_system()
+		_croquis_lbl_titulo.text = "RELOJ %02d:%02d" % [int(hora_sistema.hour), int(hora_sistema.minute)]
+	if _croquis_lbl_tiempo:
+		_croquis_lbl_tiempo.position = Vector2(0, h * 0.1)
+		_croquis_lbl_tiempo.size = Vector2(w, h * 0.15)
+		_croquis_lbl_tiempo.add_theme_font_size_override("font_size", maxi(10, int(h * 0.115)))
+		var total_t: int = maxi(0, ceili(_tiempo_restante_sala))
+		@warning_ignore("integer_division")
+		var txt_t: String = "%02d:%02d" % [total_t / 60, total_t % 60]
+		_croquis_lbl_tiempo.text = txt_t
+	if _croquis_lbl_modulos:
+		_croquis_lbl_modulos.position = Vector2(0, h * 0.245)
+		_croquis_lbl_modulos.size = Vector2(w, h * 0.09)
+		_croquis_lbl_modulos.add_theme_font_size_override("font_size", maxi(8, int(h * 0.06)))
+		var mod_txt := "MÓDULOS"
+		if gestor_sala:
+			mod_txt = "MÓDULOS %d/%d" % [int(gestor_sala.tareas_completadas), int(gestor_sala.total_tareas_puzzle)]
+		_croquis_lbl_modulos.text = mod_txt
+	if _croquis_mapa:
+		_croquis_mapa.position = Vector2(w * 0.07, h * 0.35)
+		_croquis_mapa.size = Vector2(w * 0.86, h * 0.5)
+	var mapa := _croquis_mapa
 	if mapa == null:
 		return
-	# limpiar marcadores previos
-	for c in mapa.get_children():
-		if c.name.begins_with("Mark_"):
-			c.queue_free()
-	if not _croquis_panel.visible:
-		return
-
-	# Mapeo aproximado de sala a mini croquis (coords mundo -> coords locales)
-	# Sala aprox: x -40..40, z 10..-75
+	var mw: float = mapa.size.x
+	var mh: float = mapa.size.y
+	# Croquis completo ya revelado (GPS): todo lo fijo se muestra desde el inicio,
+	# y el jugador es un punto en vivo (sin estelas ni trazos).
+	var puntos_m: Array = []
 	var sala = _sala_actual()
-	var puntos: Array = []
-	# casilleros
-	if _croquis_mostrar_salida_casilleros:
-		for nodo in get_tree().get_nodes_in_group("escondites"):
-			if nodo is Node3D and str(nodo.get_meta("tipo_escondite", "")) == "casillero":
-				puntos.append({"pos": nodo.global_position, "color": Color(0.3, 1.0, 0.5, 1.0), "size": 6.0})
-		# salida
-		if sala:
-			var salida = sala.get_node_or_null("Salida")
-			if salida is Node3D:
-				puntos.append({"pos": salida.global_position, "color": Color(1.0, 0.35, 0.25, 1.0), "size": 8.0})
-	# jugador
-	if jugador:
-		puntos.append({"pos": jugador.global_position, "color": Color(0.4, 0.85, 1.0, 1.0), "size": 7.0})
-
-	for i in range(puntos.size()):
-		var p = puntos[i]
-		var wp: Vector3 = p["pos"]
-		var x = remap(wp.x, -45.0, 45.0, 10.0, 290.0)
-		var y = remap(wp.z, 12.0, -75.0, 10.0, 170.0)
-		var m := ColorRect.new()
-		m.name = "Mark_%d" % i
+	for nodo in get_tree().get_nodes_in_group("escondites"):
+		if nodo is Node3D:
+			var tipo_esc := str(nodo.get_meta("tipo_escondite", ""))
+			if tipo_esc == "casillero":
+				puntos_m.append({"pos": nodo.global_position, "color": Color(0.3, 1.0, 0.5, 1.0), "size": 5.0})
+			else:
+				puntos_m.append({"pos": nodo.global_position, "color": Color(0.55, 0.8, 1.0, 1.0), "size": 4.0})
+	for terminal in get_tree().get_nodes_in_group("terminal_datos"):
+		if terminal is Node3D:
+			var col_t := Color(1.0, 0.8, 0.25, 1.0)
+			if terminal.get("completado") == true:
+				col_t = Color(0.55, 0.55, 0.55, 1.0)
+			puntos_m.append({"pos": (terminal as Node3D).global_position, "color": col_t, "size": 5.0})
+	if sala:
+		var salida = sala.get_node_or_null("Salida")
+		if salida is Node3D:
+			puntos_m.append({"pos": salida.global_position, "color": Color(1.0, 0.35, 0.25, 1.0), "size": 7.0})
+		var puerta = sala.get_node_or_null("Puerta")
+		if puerta is Node3D:
+			puntos_m.append({"pos": puerta.global_position, "color": Color(0.25, 0.5, 0.9, 1.0), "size": 6.0})
+	# Puntos fijos: reutiliza el pool (sin crear nodos).
+	var idx := 0
+	for p in puntos_m:
+		if idx >= _croquis_pool.size():
+			break
+		var m: ColorRect = _croquis_pool[idx]
+		m.visible = true
 		m.color = p["color"]
+		var wp: Vector3 = p["pos"]
 		var s: float = p["size"]
-		m.position = Vector2(x - s*0.5, y - s*0.5)
+		var px: float = remap(clampf(wp.x, -45.0, 45.0), -45.0, 45.0, 6.0, mw - 6.0)
+		var py: float = remap(clampf(wp.z, -75.0, 12.0), 12.0, -75.0, 6.0, mh - 6.0)
+		m.position = Vector2(px - s * 0.5, py - s * 0.5)
 		m.size = Vector2(s, s)
-		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mapa.add_child(m)
+		idx += 1
+	for i in range(idx, _croquis_pool.size()):
+		_croquis_pool[i].visible = false
+
+	# Un único punto del jugador que se mueve en tiempo real (sin estela).
+	if _croquis_marca_jugador and jugador:
+		var wpj: Vector3 = jugador.global_position
+		var pxj: float = remap(clampf(wpj.x, -45.0, 45.0), -45.0, 45.0, 6.0, mw - 6.0)
+		var pyj: float = remap(clampf(wpj.z, -75.0, 12.0), 12.0, -75.0, 6.0, mh - 6.0)
+		_croquis_marca_jugador.position = Vector2(pxj - 3.5, pyj - 3.5)
+		_croquis_marca_jugador.size = Vector2(7, 7)
+		_croquis_marca_jugador.visible = true
+
+	# Marco del croquis: solo se redimensiona (nodos ya creados).
+	if _croquis_bordes.size() == 4:
+		_croquis_bordes[0].position = Vector2(4, 4); _croquis_bordes[0].size = Vector2(mw - 8, 1)
+		_croquis_bordes[1].position = Vector2(4, mh - 5); _croquis_bordes[1].size = Vector2(mw - 8, 1)
+		_croquis_bordes[2].position = Vector2(4, 4); _croquis_bordes[2].size = Vector2(1, mh - 8)
+		_croquis_bordes[3].position = Vector2(mw - 5, 4); _croquis_bordes[3].size = Vector2(1, mh - 8)
 
 func _crear_icono_objeto_reloj() -> Texture2D:
 	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
@@ -937,10 +1179,12 @@ func _actualizar_visibilidad_hud() -> void:
 		if nodo:
 			nodo.visible = _ya_entro
 	# HUD objeto (estilo DBH) solo dentro de la sala
-	for nombre in ["FondoObjeto", "IconoObjeto", "LblTeclaObjeto", "BarraObjetoHUD"]:
+	for nombre in ["FondoObjeto", "IconoObjeto", "LblTeclaObjeto", "BarraObjeto"]:
 		var nodo = hud.get_node_or_null(nombre)
 		if nodo:
 			nodo.visible = _ya_entro
+	if _panel_entidad and is_instance_valid(_panel_entidad):
+		_panel_entidad.visible = _ya_entro
 	if not _ya_entro and _barra_caja:
 		_barra_caja.visible = false
 	if not _ya_entro:
@@ -1032,6 +1276,12 @@ func _preparar_malla_enemigo() -> void:
 	mat_enemigo_claro.emission = Color(1.0, 0.12, 0.12, 1)
 	mat_enemigo_claro.emission_enabled = true
 	mat_enemigo_claro.emission_energy_multiplier = 2.0
+	# Material permanente tras escanear: visible sin visor, pero más tenue.
+	mat_enemigo_revelado = StandardMaterial3D.new()
+	mat_enemigo_revelado.albedo_color = Color(0.4, 0.06, 0.06, 1)
+	mat_enemigo_revelado.emission = Color(0.8, 0.12, 0.12, 1)
+	mat_enemigo_revelado.emission_enabled = true
+	mat_enemigo_revelado.emission_energy_multiplier = 0.9
 
 	# Colisión y sensor acordes a una criatura de ~3.3 m de alto.
 	var col = enemigo.get_node_or_null("CollisionShape3D") as CollisionShape3D
@@ -1117,6 +1367,193 @@ func _aplicar_color_criatura() -> void:
 	var c: Color = colores[tipo] if tipo >= 0 and tipo < colores.size() else Color(1, 0.1, 0.1, 1)
 	mat_enemigo_claro.albedo_color = c
 	mat_enemigo_claro.emission = c
+	if mat_enemigo_revelado:
+		mat_enemigo_revelado.albedo_color = c.darkened(0.45)
+		mat_enemigo_revelado.emission = c
+		mat_enemigo_revelado.emission_energy_multiplier = 0.9
+
+func _personalizar_malla_enemigo(tipo: int) -> void:
+	if enemigo == null:
+		return
+	var forma := enemigo.get_node_or_null("FormaEnemigo") as Node3D
+	if forma == null:
+		return
+	forma.rotation_degrees.x = 0.0
+	match tipo:
+		0: # Guardia: robusto
+			forma.scale = Vector3(1.15, 1.06, 1.15)
+		1: # Tímido: delgado y encorvado
+			forma.scale = Vector3(0.85, 0.92, 0.85)
+		2: # Ciego: alto y flaco
+			forma.scale = Vector3(0.9, 1.1, 0.9)
+		3: # Sordo: ancho y agachado
+			forma.scale = Vector3(1.25, 0.95, 1.25)
+			forma.rotation_degrees.x = 10.0
+		4: # Espectro: alargado
+			forma.scale = Vector3(0.95, 1.15, 0.95)
+	if tipo == 1:
+		var cabeza := forma.get_node_or_null("Cabeza") as Node3D
+		if cabeza:
+			cabeza.position.y -= 0.15
+
+func _preparar_panel_entidad() -> void:
+	var hud := get_node_or_null("HUD")
+	if hud == null or (_panel_entidad and is_instance_valid(_panel_entidad)):
+		return
+	_panel_entidad = Control.new()
+	_panel_entidad.name = "PanelEntidad"
+	_anclar_abajo_derecha(_panel_entidad, -310.0, -130.0, -18.0, -18.0)
+	hud.add_child(_panel_entidad)
+
+	var fondo := ColorRect.new()
+	fondo.name = "Fondo"
+	fondo.color = Color(0.02, 0.03, 0.03, 0.18)
+	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel_entidad.add_child(fondo)
+
+	_entidad_icono = TextureRect.new()
+	_entidad_icono.name = "IconoEntidad"
+	_entidad_icono.position = Vector2(10, 16)
+	_entidad_icono.size = Vector2(64, 64)
+	_entidad_icono.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_entidad_icono.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel_entidad.add_child(_entidad_icono)
+
+	_entidad_nombre = Label.new()
+	_entidad_nombre.name = "NombreEntidad"
+	_entidad_nombre.position = Vector2(84, 8)
+	_entidad_nombre.size = Vector2(200, 22)
+	_entidad_nombre.add_theme_font_size_override("font_size", 16)
+	_entidad_nombre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel_entidad.add_child(_entidad_nombre)
+
+	_entidad_desc = Label.new()
+	_entidad_desc.name = "DescEntidad"
+	_entidad_desc.position = Vector2(84, 32)
+	_entidad_desc.size = Vector2(200, 56)
+	_entidad_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_entidad_desc.add_theme_font_size_override("font_size", 12)
+	_entidad_desc.add_theme_color_override("font_color", Color(0.8, 0.85, 0.85, 0.95))
+	_entidad_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel_entidad.add_child(_entidad_desc)
+
+	_entidad_estado = Label.new()
+	_entidad_estado.name = "EstadoEntidad"
+	_entidad_estado.position = Vector2(84, 92)
+	_entidad_estado.size = Vector2(200, 18)
+	_entidad_estado.add_theme_font_size_override("font_size", 10)
+	_entidad_estado.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel_entidad.add_child(_entidad_estado)
+	_panel_entidad.visible = false
+	_actualizar_panel_entidad()
+
+func _actualizar_panel_entidad() -> void:
+	if _entidad_nombre == null:
+		return
+	var tipo: int = 0
+	if enemigo != null and enemigo.get("tipo_criatura") != null:
+		tipo = int(enemigo.get("tipo_criatura"))
+	var nombres: Array[String] = ["GUARDIA", "TÍMIDO", "CIEGO", "SORDO", "ESPECTRO"]
+	var descs: Array[String] = [
+		"Revisa escondites.\nNo te quedes mucho tiempo.",
+		"Huye del ruido.\nLa caja musical lo asusta.",
+		"Caza por sonido.\nCamina despacio.",
+		"No oye nada.\nTe detecta por la vista.",
+		"Se desfasa en el tiempo.\nNo confíes en dónde lo viste.",
+	]
+	var colores: Array[Color] = [
+		Color(0.2, 0.9, 0.3, 1), Color(1.0, 0.85, 0.2, 1), Color(0.3, 0.55, 1.0, 1),
+		Color(1.0, 0.45, 0.1, 1), Color(0.8, 0.3, 1.0, 1)
+	]
+	var i: int = clampi(tipo, 0, nombres.size() - 1)
+	if not _criatura_revelada:
+		# Antes de escanear no se revela el tipo: hay que analizarla con el visor.
+		_entidad_nombre.text = "DESCONOCIDA"
+		_entidad_nombre.add_theme_color_override("font_color", Color(0.65, 0.65, 0.68, 1))
+		_entidad_desc.text = "Escanéala con el visor (Q)\npara identificarla."
+		_entidad_icono.texture = _icono_entidad_hud(tipo, false)
+		_entidad_estado.text = "SIN ANALIZAR"
+		_entidad_estado.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7, 0.8))
+		return
+	_entidad_nombre.text = nombres[i]
+	_entidad_nombre.add_theme_color_override("font_color", colores[i])
+	_entidad_desc.text = descs[i]
+	_entidad_icono.texture = _icono_entidad_hud(tipo, true)
+	_entidad_estado.text = "ANALIZADA"
+	_entidad_estado.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5, 1))
+
+func _icono_entidad_hud(tipo: int, revelado: bool) -> Texture2D:
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var colores: Array[Color] = [
+		Color(0.2, 0.9, 0.3, 1), Color(1.0, 0.85, 0.2, 1), Color(0.3, 0.55, 1.0, 1),
+		Color(1.0, 0.45, 0.1, 1), Color(0.8, 0.3, 1.0, 1)
+	]
+	var i: int = clampi(tipo, 0, 4)
+	var c: Color = colores[i] if revelado else Color(0.5, 0.5, 0.53, 1)
+	var cuerpo: Color = c.darkened(0.2)
+	var brillo: Color = c.lightened(0.5)
+	# Cabeza.
+	for y in range(3, 11):
+		for x in range(12, 20):
+			if Vector2(float(x) - 15.5, float(y) - 6.5).length() < 4.3:
+				img.set_pixel(x, y, cuerpo)
+	# Torso.
+	for y in range(11, 23):
+		for x in range(11, 21):
+			img.set_pixel(x, y, cuerpo)
+	# Brazos (ancho según tipo).
+	var extra: int = 5
+	match i:
+		0: extra = 5
+		1: extra = 3
+		2: extra = 4
+		3: extra = 6
+		4: extra = 4
+	for lado in [-1, 1]:
+		for y in range(12, 22):
+			for k in range(2):
+				var bx: int = 15 + lado * (extra + k)
+				if bx >= 0 and bx < 32:
+					img.set_pixel(bx, y, cuerpo)
+	# Piernas o cola de espectro.
+	if i != 4:
+		for y in range(23, 31):
+			for x in range(12, 15):
+				img.set_pixel(x, y, cuerpo)
+			for x in range(17, 20):
+				img.set_pixel(x, y, cuerpo)
+	else:
+		for y in range(23, 31):
+			var ancho: int = 8 - (y - 23)
+			for x in range(15 - ancho, 15 + ancho + 1):
+				if x >= 0 and x < 32:
+					img.set_pixel(x, y, Color(c.r, c.g, c.b, maxf(0.15, 1.0 - float(y - 23) / 8.0)))
+	# Ojos: el ciego lleva banda.
+	if revelado:
+		if i == 2:
+			for x in range(12, 20):
+				img.set_pixel(x, 6, c.lightened(0.2))
+		else:
+			img.set_pixel(14, 6, brillo)
+			img.set_pixel(17, 6, brillo)
+		if i == 3:
+			# Auriculares del sordo.
+			for y in range(5, 9):
+				img.set_pixel(10, y, c)
+				img.set_pixel(21, y, c)
+	else:
+		# Signo de interrogación.
+		var q := Color(0.85, 0.85, 0.9, 1)
+		for x in range(14, 18):
+			img.set_pixel(x, 13, q)
+		img.set_pixel(17, 14, q)
+		img.set_pixel(16, 15, q)
+		img.set_pixel(15, 16, q)
+		img.set_pixel(15, 17, q)
+		img.set_pixel(15, 19, q)
+	return ImageTexture.create_from_image(img)
 
 func _conectar(origen: Object, senal: StringName, destino: Object, metodo: StringName) -> void:
 	if origen == null or destino == null:
@@ -1146,6 +1583,11 @@ func _al_iniciar_sala(_numero: int, opciones: Array, criatura: int, tiempo: floa
 	# El gestor sortea la criatura; el nodo entidad debe adoptar ese tipo.
 	if enemigo != null and enemigo.has_method("configurar_tipo"):
 		enemigo.configurar_tipo(criatura)
+	_criatura_revelada = false
+	_material_revelado_aplicado = false
+	_personalizar_malla_enemigo(criatura)
+	_aplicar_color_criatura()
+	_actualizar_panel_entidad()
 	_activar_sala(criatura)
 	_sincronizar_objeto()
 	if visor:
@@ -1157,6 +1599,7 @@ func _al_iniciar_sala(_numero: int, opciones: Array, criatura: int, tiempo: floa
 	_aplicar_evento_ronda()
 
 func _al_actualizar_tiempo(segundos_restantes: float) -> void:
+	_tiempo_restante_sala = segundos_restantes
 	if lbl_tiempo == null:
 		return
 	var total: int = maxi(0, ceili(segundos_restantes))
@@ -1215,6 +1658,7 @@ func _process(delta):
 
 	# Caja musical en mano: mismo modelo que la lanzable, con manivela animada.
 	_actualizar_caja_mano(delta, tipo, con_camara)
+	_actualizar_reloj(delta, tipo, con_camara)
 
 	if jugador.oculto:
 		# Dentro del escondite no se usan objetos ni el visor; solo se mira alrededor.
@@ -1271,10 +1715,7 @@ func _unhandled_input(event):
 					_barra_caja.value = 0.0
 				_actualizar_texto_objeto()
 				return
-	if event.is_action_pressed("accion_principal"):
-		# La linterna y la caja se gestionan en _process (mantener/soltar).
-		if tipo == 2:
-			gestor_sala.usar_reloj()
+	# Linterna, caja y reloj se gestionan en _process (mantener/soltar).
 
 func _alternar_escondite() -> void:
 	if jugador == null:
@@ -1522,10 +1963,11 @@ func _actualizar_hud_objeto() -> void:
 	else:
 		icono = _icono_obj_reloj
 		tecla = "RMB"
-		# Reloj: uso instantaneo, sin barra visible.
-		mostrar_barra = false
-		valor_barra = 0.0
-		agotado = false
+		# Reloj: misma barra que linterna/caja, muestra la energia restante.
+		mostrar_barra = true
+		valor_barra = clampf(100.0 * _reloj_energia / _reloj_energia_max, 0.0, 100.0)
+		agotado = _reloj_energia <= 0.01
+		color_barra = Color(1.0, 0.35, 0.35, 1.0) if valor_barra < 30.0 else Color(0.92, 0.94, 0.96, 1.0)
 
 	_icono_objeto.texture = icono
 	_icono_objeto.modulate = Color(0.45, 0.45, 0.45, 0.55) if agotado else Color(1, 1, 1, 1)
@@ -1763,9 +2205,12 @@ func _al_cambiar_revelado(revelando: bool, estatica: float) -> void:
 		var activo: bool = visor.visor_activo if visor else false
 		audio.actualizar_visor_audio(activo, estatica, revelando)
 
-func _al_actualizar_escaneo(_progreso: float, nivel: int, _completado: bool) -> void:
+func _al_actualizar_escaneo(_progreso: float, nivel: int, completado: bool) -> void:
 	# -1 = no hay escaneo activo; 1/2/3 = medio/alto/muy alto.
 	_nivel_ruido_escaneo = nivel
+	if completado and not _criatura_revelada:
+		_criatura_revelada = true
+		_actualizar_panel_entidad()
 
 func _al_actualizar_sonar(angulo: float, intensidad: float) -> void:
 	# El punto se desplaza alrededor del círculo; no gira sobre sí mismo.
@@ -2477,7 +2922,12 @@ func _sincronizar_objeto() -> void:
 		caja_musical.visible = en_sala and (tipo == 0)
 	if _modelo_reloj:
 		_modelo_reloj.visible = en_sala and (tipo == 2)
+		if tipo != 2:
+			_modelo_reloj.position = _reloj_pos_baja
+			_modelo_reloj.rotation = _reloj_rot_baja
 	if tipo != 2:
+		_reloj_usando = false
+		_reloj_anim_t = 0.0
 		_croquis_visible = false
 		_actualizar_croquis_reloj()
 	_actualizar_texto_objeto()
@@ -3226,6 +3676,9 @@ func _al_activar_game_over_por_muerte() -> void:
 
 func boton_reintentar_sala_presionado():
 	_animando_muerte = false
+	_criatura_revelada = false
+	_material_revelado_aplicado = false
+	_actualizar_panel_entidad()
 	if pantalla_game_over and pantalla_game_over.has_method("ocultar_game_over"):
 		pantalla_game_over.ocultar_game_over()
 	elif pantalla_game_over:
@@ -3306,8 +3759,6 @@ func _physics_process(delta):
 	if not _objeto_elegido_mesa and not _opciones_entrada.is_empty():
 		_preparar_mesa_objetos()
 	_actualizar_mesa_objetos(delta)
-	if _croquis_visible:
-		_actualizar_croquis_reloj()
 	_actualizar_puerta(delta)
 	_actualizar_fusible()
 	_mantener_enemigo_en_sala()
@@ -3373,10 +3824,16 @@ func _physics_process(delta):
 					var tam: Vector2 = get_viewport().get_visible_rect().size
 					var encuadre := Rect2(Vector2(tam.x / 3.0, 0.0), Vector2(tam.x * 2.0 / 3.0, tam.y))
 					en_visor = encuadre.has_point(pantalla)
-			if en_visor != _enemigo_en_visor:
+			if en_visor != _enemigo_en_visor or _criatura_revelada != _material_revelado_aplicado:
 				_enemigo_en_visor = en_visor
+				_material_revelado_aplicado = _criatura_revelada
 				for malla in _mallas_enemigo:
-					malla.material_override = mat_enemigo_claro if en_visor else mat_enemigo_oscuro
+					if en_visor:
+						malla.material_override = mat_enemigo_claro
+					elif _criatura_revelada:
+						malla.material_override = mat_enemigo_revelado
+					else:
+						malla.material_override = mat_enemigo_oscuro
 
 		if linterna:
 			linterna.evaluar_iluminacion_criatura(enemigo)

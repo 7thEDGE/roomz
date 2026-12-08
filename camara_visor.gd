@@ -244,12 +244,12 @@ func _actualizar_preview_entidad(revelando: bool, tipo: int) -> void:
 	_preview_tipo = tipo
 	_preview_icono.texture = _icono_entidad(tipo)
 
-func mostrar_info_entidad(revelando: bool, tipo: int) -> void:
-	if _info_entidad == null:
-		_actualizar_preview_entidad(false, tipo)
-		return
-	_info_entidad.visible = revelando and visor_activo
-	_actualizar_preview_entidad(revelando, tipo)
+func mostrar_info_entidad(_revelando: bool, tipo: int) -> void:
+	# La info de la entidad ahora solo se muestra en el HUD derecho (tras escanear).
+	if _info_entidad:
+		_info_entidad.visible = false
+	_actualizar_preview_entidad(false, tipo)
+	return
 	if not _info_entidad.visible:
 		_info_tipo_actual = -1
 		return

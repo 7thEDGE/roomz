@@ -16,6 +16,7 @@ var _grito_cooldown: float = 0.0
 
 @export_group("Tipo de Criatura")
 @export var es_sordo: bool = false
+var tipo_criatura: int = 0
 @export var es_ciego: bool = false
 @export var es_espectro: bool = false
 @export var es_guardia: bool = false
@@ -145,6 +146,7 @@ func _agregar_articulaciones(forma: Node3D) -> void:
 # Permite al gestor de sala convertir este nodo en la criatura sorteada.
 # 0=Guardia, 1=Tímido, 2=Ciego, 3=Sordo, 4=Espectro (gestor_sala.TipoCriatura).
 func configurar_tipo(tipo: int) -> void:
+	tipo_criatura = tipo
 	es_guardia = tipo == 0
 	es_timido = tipo == 1
 	es_ciego = tipo == 2

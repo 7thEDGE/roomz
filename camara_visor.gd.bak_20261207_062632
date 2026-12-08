@@ -54,8 +54,16 @@ var _preview_texturas: Dictionary = {}
 
 func _ready() -> void:
 	energia_actual = energia_maxima
-	# El sonar mide 200x200 en la escena; girar/escalar alrededor de su centro.
-	sonar.pivot_offset = sonar.size * 0.5 if sonar.size.x > 0.0 else Vector2(100, 100)
+	# Sonar a la derecha, más grande y más arriba.
+	sonar.anchor_left = 1.0
+	sonar.anchor_top = 1.0
+	sonar.anchor_right = 1.0
+	sonar.anchor_bottom = 1.0
+	sonar.offset_left = -320.0
+	sonar.offset_top = -340.0
+	sonar.offset_right = -20.0
+	sonar.offset_bottom = -40.0
+	sonar.pivot_offset = Vector2(150, 150)
 	_filtro_visor = get_node_or_null("Overlay/FiltroVisor") as ColorRect
 	if _filtro_visor:
 		_shader_filtro = _filtro_visor.material as ShaderMaterial
