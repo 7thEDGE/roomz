@@ -18,7 +18,7 @@ En **ROOMZ**, el silencio es tu única armadura y el conocimiento tu única sali
 
 ### 🎒 Herramientas (1 aleatoria por partida)
 * **Caja Musical:** Mantén `Clic Derecho` para darle cuerda y suelta para lanzarla. A mayor carga, más tiempo suena atrayendo a las criaturas. Si la destruyen, puede repararse.
-* **Linterna Táctica:** Mantén `Clic Derecho` para apuntar. Ciega y aturde a la criatura solo si te está mirando (sus ojos se tornan verdes). Entra en enfriamiento de **30s** tras su uso.
+* **Linterna Táctica:** Mantén `Clic Derecho` para apuntar. Ciega y aturde a la criatura solo si te está mirando (sus ojos se tornan verdes). Entra en enfriamiento de **30-50s** tras su uso.
 * **Reloj:** Con `Clic Derecho` despliega un croquis parcial de la sala con la ubicación de los casilleros y la salida (no muestra terminales).
 
 ### 📟 Visor Nocturno y Escaneo (`Q`)
@@ -27,15 +27,15 @@ En **ROOMZ**, el silencio es tu única armadura y el conocimiento tu única sali
 * A mayor porcentaje de escaneo, mayor es la interferencia y estática visual del visor.
 
 ### 👁️ Entidades (1 aleatoria por partida)
-* **Guardia:** Persecución inteligente; si te pierde de vista cerca de un casillero, puede revisarlo y sacarte.
-* **Tímido:** Huye de los ruidos fuertes (como la caja musical) y es el único que no emite sonido al desplazarse.
-* **Ciego:** No depende de la línea de visión; caza guiándose únicamente por el sonido.
-* **Sordo:** Inmune a las distracciones sonoras; depende totalmente de su vista.
+* **Guardia:** Persecución inteligente.
+* **Tímido:** Huye de los ruidos fuertes.
+* **Ciego:** No depende de la línea de visión.
+* **Sordo:** Inmune a las distracciones sonoras.
 * **Espectro:** Puede teletransportarse a puntos alejados del jugador para cortar rutas.
 
 ### 🚪 Escondites
 * Los casilleros permiten ocultarse (`Espacio`) con vista en tercera persona y giro horizontal limitado.
-* El visor no funciona dentro y la criatura no puede dañarte (salvo que el **Guardia** te descubra).
+* El visor no funciona dentro y la criatura no puede dañarte, aunque puede que si.
 
 ---
 
